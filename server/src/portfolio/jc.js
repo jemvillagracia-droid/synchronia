@@ -588,7 +588,7 @@ async function exportWorkbook(db, userId, c, prof, claimed, goals, today) {
 // ── Simple checklist: tick each requirement and its documents directly (no portfolio records needed) ──
 export function simpleChecklist(db, userId) {
   const rows = Object.fromEntries(db.prepare('SELECT * FROM jc_checklist WHERE user_id = ?').all(userId).map((r) => [r.indicator, r]));
-  let total = 0; let done = 0; let docsTotal = 0; let docsDone = 0;
+  let total = 0; let done = 0; let docsTotal = 0; let docsDone = 0; let na = 0;
   const kras = KRAS.map((k) => ({
     code: k.code, title: k.title, max: k.max,
     criteria: k.criteria.map((c) => ({
@@ -597,12 +597,14 @@ export function simpleChecklist(db, userId) {
         const r = rows[i.code];
         let docs = {}; try { docs = JSON.parse(r?.docs_json || '{}') || {}; } catch { docs = {}; }
         const d = i.evidence.map((label, n) => ({ index: n, label, short: shortOf(label), done: !!docs[n] }));
-        total += 1; if (r?.done) done += 1; docsTotal += d.length; docsDone += d.filter((x) => x.done).length;
-        return { code: i.code, title: i.title, points: i.points, unit: i.unit, done: !!r?.done, note: r?.note || '', docs: d };
+        // Requirements marked not applicable are left out of every count.
+        if (r?.na) na += 1;
+        else { total += 1; if (r?.done) done += 1; docsTotal += d.length; docsDone += d.filter((x) => x.done).length; }
+        return { code: i.code, title: i.title, points: i.points, unit: i.unit, done: !!r?.done, na: !!r?.na, note: r?.note || '', docs: d };
       }),
     })),
   }));
-  return { source: SOURCE, kras, counts: { total, done, docs_total: docsTotal, docs_done: docsDone } };
+  return { source: SOURCE, kras, counts: { total, done, na, docs_total: docsTotal, docs_done: docsDone } };
 }
 
 export function setSimple(db, userId, code, body = {}) {
@@ -611,6 +613,12 @@ export function setSimple(db, userId, code, body = {}) {
   const cur = db.prepare('SELECT * FROM jc_checklist WHERE user_id = ? AND indicator = ?').get(userId, ind.code);
   let docs = {}; try { docs = JSON.parse(cur?.docs_json || '{}') || {}; } catch { docs = {}; }
   let done = cur ? !!cur.done : false;
+  let na = cur ? !!cur.na : false;
+  if ('na' in body) {
+    na = !!body.na;
+    // Not applicable clears the ticks; bringing it back starts it fresh.
+    if (na) { done = false; docs = {}; }
+  }
   if (body.docs != null) {
     if (typeof body.docs !== 'object' || Array.isArray(body.docs)) throw new HttpError(422, 'Document ticks are not in the expected form');
     for (const [k, v] of Object.entries(body.docs)) {
@@ -620,17 +628,19 @@ export function setSimple(db, userId, code, body = {}) {
     }
     // Ticking every document completes the requirement; unticking one reopens it.
     done = Object.keys(docs).length === ind.evidence.length;
+    na = false;
   }
   if ('done' in body) {
     done = !!body.done;
     // Ticking the requirement ticks all its documents; unticking it clears them.
     docs = done ? Object.fromEntries(ind.evidence.map((_, n) => [n, true])) : {};
+    if (done) na = false;
   }
   const note = 'note' in body ? (String(body.note || '').trim().slice(0, 500) || null) : (cur?.note ?? null);
-  db.prepare(`INSERT INTO jc_checklist (user_id, indicator, done, docs_json, note) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT (user_id, indicator) DO UPDATE SET done = excluded.done, docs_json = excluded.docs_json, note = excluded.note, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
-    .run(userId, ind.code, done ? 1 : 0, Object.keys(docs).length ? JSON.stringify(docs) : null, note);
-  return { code: ind.code, done, docs: ind.evidence.map((_, n) => !!docs[n]), note };
+  db.prepare(`INSERT INTO jc_checklist (user_id, indicator, done, na, docs_json, note) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, indicator) DO UPDATE SET done = excluded.done, na = excluded.na, docs_json = excluded.docs_json, note = excluded.note, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+    .run(userId, ind.code, done ? 1 : 0, na ? 1 : 0, Object.keys(docs).length ? JSON.stringify(docs) : null, note);
+  return { code: ind.code, done, na, docs: ind.evidence.map((_, n) => !!docs[n]), note };
 }
 
 /** The simple checklist as Excel, Word or PDF: every requirement with ☑/☐ and its documents. */
@@ -646,7 +656,7 @@ export async function exportSimple(db, userId, { format = 'xlsx' } = {}, { pdfRe
     ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
     ws.columns = [{ width: 6 }, { width: 12 }, { width: 70 }, { width: 14 }, { width: 70 }, { width: 36 }];
     ws.mergeCells('A1:F1'); Object.assign(ws.getCell('A1'), { value: 'CREDENTIALS CHECKLIST — FACULTY POSITION RECLASSIFICATION', font: { bold: true, size: 14, color: { argb: 'FFFFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B1F73' } } });
-    ws.mergeCells('A2:F2'); Object.assign(ws.getCell('A2'), { value: `DBM-CHED JC No. 01, s. 2026, Annex A · ${prof.full_name || ''} · ${c.counts.done} of ${c.counts.total} requirements ready · ${c.counts.docs_done} of ${c.counts.docs_total} documents · as of ${today}`, font: { italic: true, size: 9 } });
+    ws.mergeCells('A2:F2'); Object.assign(ws.getCell('A2'), { value: `DBM-CHED JC No. 01, s. 2026, Annex A · ${prof.full_name || ''} · ${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents · as of ${today}`, font: { italic: true, size: 9 } });
     const thin = { style: 'thin', color: { argb: 'FFB9B9C6' } }; const box = { top: thin, left: thin, bottom: thin, right: thin };
     const h = ws.addRow(['✓', 'Code', 'Requirement', 'Points', 'Documents (☑ have · ☐ still needed)', 'Note']);
     h.eachCell((x) => { x.font = { bold: true, size: 10 }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDE7F8' } }; x.border = box; });
@@ -656,9 +666,10 @@ export async function exportSimple(db, userId, { format = 'xlsx' } = {}, { pdfRe
       for (const cr of k.criteria) {
         const crr = ws.addRow(['', '', `Criterion ${cr.code.split('.').pop()} — ${cr.title} (maximum ${cr.max}${cr.bonus ? ', bonus' : ''})`]); crr.getCell(3).font = { bold: true, size: 10 };
         for (const i of cr.items) {
-          const r = ws.addRow([i.done ? '☑' : '☐', i.code, i.title, pt(i), i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '), i.note]);
+          const r = ws.addRow([i.na ? '—' : i.done ? '☑' : '☐', i.code, i.title, pt(i), i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '), i.note]);
           r.eachCell({ includeEmpty: true }, (x, n) => { x.border = box; x.alignment = { wrapText: true, vertical: 'top', horizontal: n === 1 || n === 4 ? 'center' : 'left' }; x.font = { size: n === 1 ? 13 : 10, color: n === 1 && i.done ? { argb: 'FF1B7A3D' } : undefined }; });
           if (i.done) r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9F2E2' } };
+          if (i.na) r.eachCell({ includeEmpty: true }, (x) => { x.font = { ...x.font, color: { argb: 'FF8A8A99' }, italic: true }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F1F4' } }; });
           r.height = Math.max(18, Math.ceil(Math.max(i.title.length / 66, r.getCell(5).value.length / 66)) * 14);
         }
       }
@@ -670,13 +681,13 @@ export async function exportSimple(db, userId, { format = 'xlsx' } = {}, { pdfRe
   const { heading, para, tableOf } = await import('../richdoc.js'); const { render } = await import('../research/exports.js');
   const content = [heading('Credentials Checklist — Faculty Position Reclassification', 1, 'center'),
     { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: `DBM-CHED JC No. 01, s. 2026 (Enhanced IG of JC No. 3, s. 2022), Annex A · ${prof.full_name || ''} · as of ${today}`, marks: [{ type: 'italic' }] }] },
-    para(`${c.counts.done} of ${c.counts.total} requirements ready · ${c.counts.docs_done} of ${c.counts.docs_total} documents in hand. ☑ have · ☐ still needed.`)];
+    para(`${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents in hand. ☑ have · ☐ still needed · — not applicable.`)];
   for (const k of c.kras) {
     content.push(heading(`KRA ${k.code} — ${k.title}`, 2));
     for (const cr of k.criteria) {
       content.push(heading(`Criterion ${cr.code.split('.').pop()} — ${cr.title} (maximum ${cr.max}${cr.bonus ? ', bonus' : ''})`, 3));
       content.push(tableOf([[{ text: '✓', width: 5, align: 'center' }, { text: 'Requirement', width: 40 }, { text: 'Points', width: 11, align: 'center' }, { text: 'Documents', width: 44 }],
-        ...cr.items.map((i) => [{ text: i.done ? '☑' : '☐', align: 'center', bold: i.done }, { text: `${i.code.replace(/^[IV]+\./, '')}  ${i.title}${i.note ? ` — ${i.note}` : ''}` }, { text: pt(i), align: 'center' }, { text: i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   ') }])]));
+        ...cr.items.map((i) => [{ text: i.na ? '—' : i.done ? '☑' : '☐', align: 'center', bold: i.done }, { text: `${i.code.replace(/^[IV]+\./, '')}  ${i.title}${i.note ? ` — ${i.note}` : ''}` }, { text: pt(i), align: 'center' }, { text: i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   ') }])]));
     }
   }
   content.push(para(`Source: ${SOURCE}.`));

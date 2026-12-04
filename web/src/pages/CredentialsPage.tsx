@@ -274,8 +274,8 @@ export function CredentialsPage() {
   );
 }
 
-interface SimpleItem { code: string; title: string; points: number | null; unit: string; done: boolean; note: string; docs: { index: number; label: string; short: string; done: boolean }[] }
-interface Simple { source: string; counts: { total: number; done: number; docs_total: number; docs_done: number }; kras: { code: string; title: string; max: number; criteria: { code: string; title: string; max: number; bonus: boolean; items: SimpleItem[] }[] }[] }
+interface SimpleItem { code: string; title: string; points: number | null; unit: string; done: boolean; na: boolean; note: string; docs: { index: number; label: string; short: string; done: boolean }[] }
+interface Simple { source: string; counts: { total: number; done: number; na: number; docs_total: number; docs_done: number }; kras: { code: string; title: string; max: number; criteria: { code: string; title: string; max: number; bonus: boolean; items: SimpleItem[] }[] }[] }
 
 /**
  * The simple checklist: every DBM-CHED requirement with a tick box, and its documents as tick boxes beside it.
@@ -284,16 +284,16 @@ interface Simple { source: string; counts: { total: number; done: number; docs_t
 function SimpleChecklist() {
   const { toast } = useApp();
   const [c, setC] = useState<Simple | null>(null);
-  const [show, setShow] = useState<'all' | 'todo' | 'done'>('all');
+  const [show, setShow] = useState<'all' | 'todo' | 'done' | 'na'>('all');
   const [open, setOpen] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem('synchronia-jc-simple-open') || '{"I":true,"II":true,"III":true,"IV":true}'); } catch { return { I: true, II: true, III: true, IV: true }; } });
   const [busy, setBusy] = useState('');
   useEffect(() => { api.get<Simple>('/portfolio/jc/simple').then(setC).catch((e) => toast((e as Error).message, 'error')); }, [toast]);
   const toggle = (k: string) => setOpen((o) => { const n = { ...o, [k]: !o[k] }; try { localStorage.setItem('synchronia-jc-simple-open', JSON.stringify(n)); } catch { /* this session only */ } return n; });
   /** Applies the change on screen at once, then saves; the server's answer settles the requirement's state. */
-  function save(code: string, body: { done?: boolean; docs?: Record<number, boolean>; note?: string }, local: (i: SimpleItem) => SimpleItem) {
+  function save(code: string, body: { done?: boolean; docs?: Record<number, boolean>; note?: string; na?: boolean }, local: (i: SimpleItem) => SimpleItem) {
     setC((x) => x && recount({ ...x, kras: x.kras.map((k) => ({ ...k, criteria: k.criteria.map((cr) => ({ ...cr, items: cr.items.map((i) => (i.code === code ? local(i) : i)) })) })) }));
-    api.put<{ done: boolean; docs: boolean[]; note: string | null }>(`/portfolio/jc/simple/${encodeURIComponent(code)}`, body)
-      .then((r) => setC((x) => x && recount({ ...x, kras: x.kras.map((k) => ({ ...k, criteria: k.criteria.map((cr) => ({ ...cr, items: cr.items.map((i) => (i.code === code ? { ...i, done: r.done, note: r.note || '', docs: i.docs.map((d) => ({ ...d, done: r.docs[d.index] })) } : i)) })) })) })))
+    api.put<{ done: boolean; na: boolean; docs: boolean[]; note: string | null }>(`/portfolio/jc/simple/${encodeURIComponent(code)}`, body)
+      .then((r) => setC((x) => x && recount({ ...x, kras: x.kras.map((k) => ({ ...k, criteria: k.criteria.map((cr) => ({ ...cr, items: cr.items.map((i) => (i.code === code ? { ...i, done: r.done, na: !!r.na, note: r.note || '', docs: i.docs.map((d) => ({ ...d, done: r.docs[d.index] })) } : i)) })) })) })))
       .catch((e) => { toast(`Not saved: ${(e as Error).message}`, 'error'); api.get<Simple>('/portfolio/jc/simple').then(setC).catch(() => {}); });
   }
   async function exportAs(format: 'xlsx' | 'docx' | 'pdf') {
@@ -302,26 +302,27 @@ function SimpleChecklist() {
     catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(''); }
   }
   if (!c) return <div className="skeleton" style={{ height: 320 }} />;
-  const pct = Math.round((c.counts.done / c.counts.total) * 100);
+  const pct = c.counts.total ? Math.round((c.counts.done / c.counts.total) * 100) : 0;
+  const markNa = (i: SimpleItem, na: boolean) => save(i.code, { na }, (x) => (na ? { ...x, na: true, done: false, docs: x.docs.map((dd) => ({ ...dd, done: false })) } : { ...x, na: false }));
   return (
     <>
       <div className="sc-head">
         <div className="sc-progress">
-          <span className="label">Ready</span><b>{c.counts.done}</b><span className="faint">of {c.counts.total} requirements · {c.counts.docs_done} of {c.counts.docs_total} documents</span>
+          <span className="label">Ready</span><b>{c.counts.done}</b><span className="faint">of {c.counts.total} applicable requirements{c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · {c.counts.docs_done} of {c.counts.docs_total} documents</span>
           <span className="meter" aria-hidden><i style={{ width: `${pct}%` }} /></span>
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
           <div className="seg" role="group" aria-label="Show">
-            {([['all', 'All'], ['todo', 'To do'], ['done', 'Done']] as const).map(([k, l]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
+            {([['all', 'All'], ['todo', 'To do'], ['done', 'Done'], ['na', 'N/A']] as const).map(([k, l]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
           </div>
           <button className="btn btn-sm" onClick={() => exportAs('xlsx')} disabled={!!busy}><Icon name="download" />Excel</button>
           <button className="btn btn-sm" onClick={() => exportAs('docx')} disabled={!!busy}><Icon name="download" />Word</button>
           <button className="btn btn-sm" onClick={() => exportAs('pdf')} disabled={!!busy}><Icon name="download" />PDF</button>
         </div>
       </div>
-      <p className="faint" style={{ fontSize: 13, margin: '0 0 var(--s-3)' }}>Tick a requirement when you have it, and its documents as you collect them. Ticking every document completes the requirement. This checklist stands on its own; the other tabs track records and points in detail.</p>
+      <p className="faint" style={{ fontSize: 13, margin: '0 0 var(--s-3)' }}>Tick a requirement when you have it, and its documents as you collect them. Ticking every document completes the requirement. Mark one N/A if it does not apply to you; it leaves your count. This checklist stands on its own; the other tabs track records and points in detail.</p>
       {c.kras.map((k) => {
-        const items = k.criteria.flatMap((cr) => cr.items); const d = items.filter((i) => i.done).length;
+        const items = k.criteria.flatMap((cr) => cr.items).filter((i) => !i.na); const d = items.filter((i) => i.done).length;
         return (
           <section key={k.code} className="panel sc-kra">
             <header className="panel-head">
@@ -333,7 +334,7 @@ function SimpleChecklist() {
             {open[k.code] && (
               <div className="panel-body">
                 {k.criteria.map((cr) => {
-                  const rows = cr.items.filter((i) => show === 'all' || (show === 'done' ? i.done : !i.done));
+                  const rows = cr.items.filter((i) => show === 'all' || (show === 'na' ? i.na : show === 'done' ? i.done : !i.done && !i.na));
                   if (!rows.length) return null;
                   return (
                     <div key={cr.code} className="sc-crit">
@@ -344,8 +345,8 @@ function SimpleChecklist() {
                           <thead><tr><th aria-label="Done" /><th>Code</th><th>Requirement</th><th>Points</th><th>Documents</th></tr></thead>
                           <tbody>
                             {rows.map((i) => (
-                              <tr key={i.code} className={i.done ? 'done' : ''}>
-                                <td className="c"><input type="checkbox" className="check sc-main" checked={i.done} aria-label={`${i.title}: have it`}
+                              <tr key={i.code} className={i.na ? 'na' : i.done ? 'done' : ''}>
+                                <td className="c"><input type="checkbox" className="check sc-main" checked={i.done} disabled={i.na} aria-label={`${i.title}: have it`}
                                   onChange={(e) => save(i.code, { done: e.target.checked }, (x) => ({ ...x, done: e.target.checked, docs: x.docs.map((dd) => ({ ...dd, done: e.target.checked })) }))} /></td>
                                 <td className="code">{short(i.code)}</td>
                                 <td><span className="sc-title">{i.title}</span>
@@ -353,13 +354,17 @@ function SimpleChecklist() {
                                     onBlur={(e) => { if (e.target.value.trim() !== i.note) save(i.code, { note: e.target.value }, (x) => ({ ...x, note: e.target.value.trim() })); }} /></td>
                                 <td className="pts">{i.points == null ? '—' : `${i.points}${i.unit === 'each' ? '' : i.unit === 'rating' ? ' × rating' : ` / ${i.unit}`}`}</td>
                                 <td><span className="sc-docs">
-                                  {i.docs.map((dd) => (
+                                  {i.na ? <span className="sc-na-label">Not applicable</span> : i.docs.map((dd) => (
                                     <label key={dd.index} className={`sc-doc ${dd.done ? 'on' : ''}`} title={dd.label}>
                                       <input type="checkbox" className="check" checked={dd.done}
                                         onChange={(e) => save(i.code, { docs: { [dd.index]: e.target.checked } }, (x) => { const docs = x.docs.map((y) => (y.index === dd.index ? { ...y, done: e.target.checked } : y)); return { ...x, docs, done: docs.every((y) => y.done) }; })} />
                                       {dd.short}
                                     </label>
                                   ))}
+                                  <button type="button" className={`sc-na ${i.na ? 'on' : ''}`} aria-pressed={i.na}
+                                    title={i.na ? 'Count this requirement again' : 'This requirement does not apply to me'}
+                                    aria-label={i.na ? `${i.title}: mark applicable` : `${i.title}: not applicable`}
+                                    onClick={() => markNa(i, !i.na)}>{i.na ? 'Applies' : 'N/A'}</button>
                                 </span></td>
                               </tr>
                             ))}
@@ -379,8 +384,9 @@ function SimpleChecklist() {
   );
 }
 function recount(x: Simple): Simple {
-  const items = x.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.items));
-  return { ...x, counts: { total: items.length, done: items.filter((i) => i.done).length, docs_total: items.reduce((n, i) => n + i.docs.length, 0), docs_done: items.reduce((n, i) => n + i.docs.filter((d) => d.done).length, 0) } };
+  const all = x.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.items));
+  const items = all.filter((i) => !i.na);
+  return { ...x, counts: { total: items.length, na: all.length - items.length, done: items.filter((i) => i.done).length, docs_total: items.reduce((n, i) => n + i.docs.length, 0), docs_done: items.reduce((n, i) => n + i.docs.filter((d) => d.done).length, 0) } };
 }
 
 /**

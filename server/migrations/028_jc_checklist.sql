@@ -4,6 +4,7 @@ CREATE TABLE jc_checklist (
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   indicator  TEXT NOT NULL,
   done       INTEGER NOT NULL DEFAULT 0,
+  na         INTEGER NOT NULL DEFAULT 0,   -- not applicable to this faculty member: left out of the progress count
   docs_json  TEXT,                        -- { "<document index>": true }
   note       TEXT,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),

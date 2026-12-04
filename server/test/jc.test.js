@@ -90,6 +90,26 @@ test('simple checklist: tick a requirement, its documents, notes; export', async
   for (const format of ['xlsx', 'docx']) assert.ok((await jc.exportSimple(db, uid, { format })).validation.ok, format);
 });
 
+test('simple checklist: not applicable leaves the count, clears ticks, and can be undone', async () => {
+  const before = jc.simpleChecklist(db, uid).counts;
+  let r = jc.setSimple(db, uid, 'IV.A.1', { na: true });
+  assert.ok(r.na && !r.done && !r.docs.some(Boolean), 'N/A clears the requirement and its documents');
+  let c = jc.simpleChecklist(db, uid).counts;
+  assert.equal(c.na, before.na + 1); assert.equal(c.total, before.total - 1); assert.equal(c.done, before.done - 1, 'a done requirement marked N/A leaves the done count');
+  const item = jc.simpleChecklist(db, uid).kras.flatMap((k) => k.criteria.flatMap((cr) => cr.items)).find((i) => i.code === 'IV.A.1');
+  assert.ok(item.na);
+  r = jc.setSimple(db, uid, 'IV.A.1', { note: 'not a PAP member' });
+  assert.ok(r.na, 'editing the note keeps N/A');
+  for (const format of ['xlsx', 'docx']) assert.ok((await jc.exportSimple(db, uid, { format })).validation.ok, `${format} with N/A`);
+  r = jc.setSimple(db, uid, 'IV.A.1', { docs: { 0: true } });
+  assert.ok(!r.na && r.docs[0], 'ticking a document makes it applicable again');
+  jc.setSimple(db, uid, 'IV.A.1', { na: true });
+  r = jc.setSimple(db, uid, 'IV.A.1', { na: false });
+  assert.ok(!r.na && !r.done, 'bringing it back starts it fresh');
+  c = jc.simpleChecklist(db, uid).counts;
+  assert.equal(c.na, before.na); assert.equal(c.total, before.total);
+});
+
 test('the reclassification CV follows the four KRAs and the analyzer checks them', () => {
   const r = cv.createCv(db, uid, { name: 'Reclassification CV', cv_type: 'reclassification' });
   const secs = db.prepare('SELECT section_key, heading, visible FROM cv_sections WHERE cv_profile_id = ? ORDER BY sort_order').all(r.id).filter((x) => x.visible);

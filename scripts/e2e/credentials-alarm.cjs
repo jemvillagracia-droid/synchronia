@@ -37,6 +37,13 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   // Credentials checklist: import, claim, document status, export
   await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.sc-table');
   ok('The simple Checklist opens first, with every requirement', await w.locator('.sc-table tbody tr').count() === 86);
+  await w.locator('.sc-table tbody tr').nth(1).locator('.sc-na').click(); await w.waitForTimeout(700);
+  ok('N/A greys a requirement out and leaves it out of the count', await w.locator('.sc-table tr.na').count() === 1 && /of 85 applicable requirements \(1 not applicable\)/.test(await w.locator('.sc-progress').innerText()));
+  await w.locator('.seg button', { hasText: /^N\/A$/ }).click(); await w.waitForTimeout(300);
+  ok('The N/A filter lists it', await w.locator('.sc-table tbody tr').count() === 1);
+  await w.locator('.sc-table tr.na .sc-na').click(); await w.waitForTimeout(700);
+  await w.locator('.seg button', { hasText: /^All$/ }).click(); await w.waitForTimeout(300);
+  ok('Applies brings it back', await w.locator('.sc-table tr.na').count() === 0 && /of 86 applicable/.test(await w.locator('.sc-progress').innerText()));
   await w.getByRole('tab', { name: 'Tracker overview' }).click(); await w.waitForSelector('.jc-summary');
   ok('Credentials Tracker is its own compartment under Professional Development, with the four KRAs', /\/credentials(\?|$)/.test(w.url()) && await w.locator('.jc-kra-tile').count() === 4);
   ok('It is not repeated inside the Portfolio', !(await w.evaluate(async () => (await (await fetch('/')).text()).includes('portfolio/credentials'))));

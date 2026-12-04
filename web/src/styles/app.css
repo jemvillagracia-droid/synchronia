@@ -2051,3 +2051,22 @@ html[data-motion='reduced'] .skeleton { animation: skelShow 1ms linear 200ms for
 .sc-docs { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .sc-doc { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .sc-doc.on { color: var(--ok); } .sc-doc .check { width: 15px; height: 15px; }
+
+/* Not applicable requirements: greyed out and left out of the count. */
+.sc-table tr.na td { background: color-mix(in srgb, var(--text-3, #888) 6%, transparent); }
+.sc-table tr.na .sc-title, .sc-table tr.na .pts, .sc-table tr.na .code { color: var(--text-3, var(--text-2)); text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
+.sc-na-label { font-size: 12.5px; font-style: italic; color: var(--text-3, var(--text-2)); }
+.sc-na { margin-left: auto; font: inherit; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.sc-na:hover { border-color: var(--accent); color: var(--accent); }
+.sc-na.on { background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent); color: var(--accent); }
+
+/* ===== Wrapping: the brand subtitle and long labels wrap instead of being cut off ===== */
+.sidebar-top .brand { height: auto; min-height: var(--topbar-h); padding-top: 8px; padding-bottom: 8px; }
+.sidebar-top .brand-sub, .brand-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.35; overflow-wrap: break-word; }
+/* The checklist fits the window instead of scrolling sideways; long document names wrap. */
+.sc-table { min-width: 0; }
+.sc-doc { white-space: normal; overflow-wrap: anywhere; align-items: flex-start; } .sc-doc .check { flex: none; margin-top: 1px; }
+.sc-table th { white-space: normal; overflow-wrap: anywhere; }
+/* Record titles, sub-lines and source names wrap onto the next line instead of ending in "…". */
+.list .t, .list .s, .photo-meta .t, .sci-src .faint, .doc-status, .fu-when { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.statusbar .grow { overflow-wrap: anywhere; }
