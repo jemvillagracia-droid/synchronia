@@ -2,10 +2,30 @@
 
 **The Academic Ascension System** · *Synchronize. Evolve. Transcend.*
 
-An academic and professional advancement environment for managing teaching, research, extension, professional
-portfolio, curriculum vitae and administrative work in one place. Built in phases per the SYNCHRONIA Master Product
-Directive. **All seven phases of the directive are complete; version 1.1 adds the calendar, CV import and export verification.** SYNCHRONIA is a Windows
-desktop application for a single owner.
+A faculty credentials and academic advancement system for Philippine higher-education faculty: teaching, research,
+extension, the professional portfolio, the curriculum vitae and the **DBM-CHED faculty position reclassification**
+requirements in one place, with every document export checked before it is saved. SYNCHRONIA is a Windows desktop
+application for a single owner. It works offline; nothing leaves the computer unless you link Google Drive.
+
+**Areas (sidebar)**
+
+| Group | Area | What it holds |
+|---|---|---|
+| Command Center | Central Nexus | The day at a glance: 12-hour clock, deadlines, calendar, activity, MAGI status panels, Quick Capture |
+| | Academic Calendar | Your dates with Philippine and Australian holidays; imports a school calendar from Word, PDF, text or a photo |
+| | System Timer | Full-screen focus timer with warnings, a looping battle-march alarm and recharge breaks |
+| | Idea Moodboard | Boards of notes, links and pictures |
+| Teaching and Research | Academic Workspace | Courses, the Word-like syllabus editor (OBE format), classes, extension, faculty development, generated documents |
+| | Research Development | Projects by stage, milestones, literature review, instruments, ethics, manuscripts and publications |
+| Professional Development | Professional Portfolio | Profile, timeline and every credential category, with evidence and verification; PDS Section VII by year |
+| | Credentials Tracker | DBM-CHED JC No. 01, s. 2026 (Annex A) requirements, claims, document checklist, planned goals |
+| | Curriculum Vitae Studio | CVs drawn from the portfolio, including a DBM-CHED reclassification CV in KRA order |
+| Intelligence | Reports and Analytics | Counts and reports traceable to the records they come from |
+| | Knowledge and References | Library of references, Google Drive linking, search everything |
+| System | Settings | Appearance, notifications and alarm sound, paper size, institution and letterhead, backups |
+
+Release notes for every version are in [`docs/releases`](docs/releases) and on the
+[Releases page](https://github.com/jemvillagracia-droid/synchronia/releases).
 
 ## Installing on Windows
 
@@ -33,22 +53,42 @@ and restores a snapshot on the next start, after verifying it.
 ### Intelligence: analytics and reports
 
 Intelligence counts only what is recorded. Choose a period (school year June–May, calendar year, last 12 months, all,
-or custom dates), the sections (A Academic, B Research, C Extension, D Portfolio, E Administrative) and whether to
+or custom dates), the sections (A Academic, B Research, C Extension, D Portfolio) and whether to
 include self-reported records. Every figure opens to the records it was counted from. Reports — annual academic
-accomplishment, faculty development, research productivity, extension, professional development, portfolio summary,
-administrative and custom — are produced as Word, PDF or spreadsheet; each line cites a numbered source record, and
+accomplishment, faculty development, research productivity, extension, professional development, portfolio summary
+and custom — are produced as Word, PDF or spreadsheet; each line cites a numbered source record, and
 each record is marked as evidenced, confirmed, self-reported or prepared in SYNCHRONIA. Records without a date are
 listed as left out of a dated period, never guessed.
 
-### Administrative Operations
+### Credentials Tracker (DBM-CHED faculty position reclassification)
 
-Incoming and outgoing registries number documents automatically (IN-2026-0001, OUT-2026-0001) unless you enter
-your own control number. Each document keeps its routing steps — who has it, for what action, until when — and the
-follow-up tracker lists everything overdue or still with someone, computed from the records. Meetings carry an agenda
-and structured minutes; action items become tasks, and minutes export to Word on the letterhead (marked draft until
-approved). Secretariat records are numbered per type and year. The daily log feeds the Office Accomplishment Report in
-Intelligence. When you transfer or receive a faculty appointment, *Record a role change* updates your profile,
-employment history and academic mode together, and a turnover document compiles what your successor needs.
+Built on DBM-CHED Joint Circular No. 01, s. 2026 (Enhanced Implementing Guidelines of JC No. 3, s. 2022), Annex A:
+the four Key Result Areas (Instruction, Research, Extension, Professional Development), their criteria and maximum
+points, and all 83 requirements with the documents each one needs.
+
+- **Claims.** Portfolio records are suggested under the requirement they match (*Claim all* takes them in one step);
+  anything without a record, such as SET/SEF ratings, can be claimed with a note.
+- **Document checklist, as a grid.** Each criterion is a grid of its requirements; under each one, your records are
+  rows and the required documents are checkbox columns. Tick a box when the document is secured; right-click it (or
+  press P, M or N) for pending, missing or not applicable. The *Documents* tab lists every document still to do.
+- **Planned goals.** Degrees in progress, exams and books are kept apart from earned points and shown as what they will
+  add when completed.
+- **Import and export.** An Excel credentials tracker imports as records, claims and document statuses. The tracker
+  exports to Excel (a summary sheet, one sheet per KRA with ✔ / ✘ / … / — per document, documents to secure, planned
+  goals) and to Word or PDF in the same grid layout.
+- Points are **estimates** from your own claims; the evaluation committees decide what is credited.
+
+CV Studio's **DBM-CHED reclassification CV** orders its sections by KRA, and its quality check confirms that every KRA
+is represented and that the CV stays within Annex K's five-page limit.
+
+### System Timer
+
+A full-screen focus timer that scales with the window: presets or custom minutes, warnings at 5 and 1 minute, and a
+system-down alert when time runs out, wherever you are in the app (with a Windows notification when SYNCHRONIA is in
+the background). The alarm is **"Operation Sortie"**, an original battle march written for SYNCHRONIA and rendered to
+lossless files so it loops without a seam; it plays until you recharge, restart, silence or dismiss (and stops by
+itself after 5 minutes). Settings › Notifications chooses the march or simple beeps and the volume; *Test sound* on the
+timer page checks the computer's audio.
 
 ### Knowledge and References, Google Drive and the timeline
 
@@ -62,7 +102,7 @@ details**; SYNCHRONIA can then search your Drive by name and link files as evide
 change or delete anything. *Disconnect* revokes the access.
 
 *Professional Portfolio › Professional Timeline* shows your career in order from your records, marking entries you
-recorded long after the event. *Search everything* (or Ctrl K) also searches inside syllabi, minutes and notes.
+recorded long after the event. *Search everything* (or Ctrl K) also searches inside syllabi, meeting notes and notes.
 
 ### Moving or keeping your data
 
@@ -82,8 +122,9 @@ preview shows what was recognised before anything is saved.
 ### Calendar (Philippine and Australian)
 
 The calendar (top bar, or *Open calendar* on the Central Nexus) shows your deadlines, meetings, classes and
-assessments, trainings and talks, correspondence and routing due dates, licence expiries and development goals in a
-month view, with a day agenda. Holidays can be shown for the **Philippines** (regular, special non-working and special
+assessments, trainings and talks, licence expiries and development goals in a
+month view, with a day agenda. *Import school calendar* reads your school's academic calendar from Word, PDF, text or
+a photo (read offline) and shows every date for review before saving. Holidays can be shown for the **Philippines** (regular, special non-working and special
 working days under RA 9492 as amended, including Holy Week and National Heroes Day) and **Australia** (national days
 plus the state or territory you choose, with substitute days when a holiday falls on a weekend). Islamic holidays
 (Eid'l Fitr, Eid'l Adha) and some others are fixed each year by proclamation; SYNCHRONIA marks them as *estimates* and
@@ -115,7 +156,7 @@ timeline print what you entered ("Jun 2019", "2019"), and analytics count a part
 
 ### Every export is checked before it is saved
 
-Every generated document (CVs, syllabi, reports, minutes, turnover notes, Intelligence reports) is opened again with an
+Every generated document (CVs, syllabi, reports, the credentials tracker, the PDS L&D list, Intelligence reports) is opened again with an
 independent reader before SYNCHRONIA says it was saved: Word files must open and be editable, PDFs must open with
 selectable text and a page count, workbooks must open, and none may contain rendering artefacts such as "undefined",
 "NaN" or "[object Object]". The confirmation shows what was verified (for example "Verified: opens, 3 pages, 1,204
@@ -172,12 +213,17 @@ server/                 Node 22 + Express 5, node:sqlite (runs inside the deskto
   src/academic/         Academic Workspace: courses, syllabi, outcomes, TOS, rubrics, reports (DOCX)
   src/cv/               CV Studio: sections, composition/versioning, HTML/PDF and DOCX renderers,
                         text extraction, ATS analyzer, photograph pipeline, routes
+  src/portfolio/        PDS L&D, CV import, Credentials Tracker (jc.js: Annex A catalogue; jcimport.js)
+  src/research/         Research Development workspace and exports
+  src/calendar/         Calendar feed, holidays, school-calendar import (with offline OCR)
   src/app.js            HTTP API + static client
   test/                 API tests (node:test)
 web/                    React 18 + TypeScript + Vite
   src/styles/           Design tokens and application styles
   src/components/       Shell (sidebar, top bar, context panel), Quick Capture, search palette, record drawer
-  src/pages/            Central Nexus, module pages, professional profile, settings, sign-in
+  src/pages/            Central Nexus, module pages, professional profile, Credentials Tracker, timer, settings
+scripts/alarm/          The alarm music's score; renders web/public/sounds/*.flac
+scripts/e2e/            End-to-end suites that drive the real desktop app
 ```
 
 **Data principles built into the foundation**
@@ -203,9 +249,9 @@ All endpoints are under `/api`, require the launch access key, and require the h
 | `GET /nexus` | All Central Nexus widget data, computed from stored records |
 | `GET /search?q=` | Full-text search across every record type (SQLite FTS5) |
 | `POST /capture` | Quick Capture: task, activity, idea, research note, accomplishment |
-| `GET /notifications` | Overdue / due-soon tasks and correspondence follow-ups |
+| `GET /notifications` | Overdue / due-soon tasks, draft CVs and expiring licences |
 | `GET/PUT /profile` | Professional profile |
-| `GET/PUT /preferences` | Academic mode, widget layout, panels |
+| `GET/PUT /preferences` | Widget layout, panels, theme, paper size, notifications and alarm sound |
 | `GET/POST /records/:type` | List / create any registered record type |
 | `GET/PATCH/DELETE /records/:type/:id` | Read / update / move to recycle bin |
 | `POST /records/:type/:id/restore` | Restore from recycle bin |
@@ -224,6 +270,9 @@ All endpoints are under `/api`, require the launch access key, and require the h
 | `GET /academic/overview`, `GET /academic/courses/:id`, `PUT /academic/courses/:id/alignments` | Academic Workspace |
 | `/academic/syllabi/:id`, `/academic/tos/:id`, `/academic/rubrics/:id` (+ `/export`) | Structured syllabus, TOS and rubric editors and Word exports |
 | `POST /academic/reports/teaching`, `POST /academic/extension/:id/report`, `GET /academic/reports` | Accomplishment and narrative reports |
+| `GET /portfolio/jc`, `POST/PUT/DELETE /portfolio/jc/claims…` | Credentials Tracker: requirements, claims, document statuses, planned goals |
+| `POST /portfolio/jc/export`, `POST /portfolio/jc/import/read`, `POST /portfolio/jc/import` | Tracker export (Excel, Word, PDF) and Excel tracker import |
+| `GET /portfolio/ld`, `POST /portfolio/ld/export` | PDS Section VII (L&D attended) by year |
 | `GET /recycle-bin`, `GET /audit`, `GET /export` | Recovery, audit trail, full JSON export |
 
 See [`docs/DEVELOPMENT_CHECKLIST.md`](docs/DEVELOPMENT_CHECKLIST.md) for phase status and verified workflows.
