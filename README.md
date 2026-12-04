@@ -64,7 +64,7 @@ listed as left out of a dated period, never guessed.
 
 Built on DBM-CHED Joint Circular No. 01, s. 2026 (Enhanced Implementing Guidelines of JC No. 3, s. 2022), Annex A:
 the four Key Result Areas (Instruction, Research, Extension, Professional Development), their criteria and maximum
-points, and all 83 requirements with the documents each one needs.
+points, and all 86 requirements with the documents each one needs.
 
 - **Claims.** Portfolio records are suggested under the requirement they match (*Claim all* takes them in one step);
   anything without a record, such as SET/SEF ratings, can be claimed with a note.

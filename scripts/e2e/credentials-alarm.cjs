@@ -35,8 +35,10 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Administrative Operations no longer exists', /not found/i.test(await w.locator('main').innerText()));
 
   // Credentials checklist: import, claim, document status, export
-  await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.jc-summary');
-  ok('Credentials Tracker is its own compartment under Professional Development, with the four KRAs', /\/credentials$/.test(w.url()) && await w.locator('.jc-kra-tile').count() === 4);
+  await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.sc-table');
+  ok('The simple Checklist opens first, with every requirement', await w.locator('.sc-table tbody tr').count() === 86);
+  await w.getByRole('tab', { name: 'Tracker overview' }).click(); await w.waitForSelector('.jc-summary');
+  ok('Credentials Tracker is its own compartment under Professional Development, with the four KRAs', /\/credentials(\?|$)/.test(w.url()) && await w.locator('.jc-kra-tile').count() === 4);
   ok('It is not repeated inside the Portfolio', !(await w.evaluate(async () => (await (await fetch('/')).text()).includes('portfolio/credentials'))));
   await w.locator('input[type=file][accept=".xlsx"]').setInputFiles(xlsx);
   await w.waitForSelector('.jc-import', { timeout: 30000 });
@@ -58,7 +60,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.screenshot({ path: S + '/shots/2-documents.png' });
   await w.getByRole('tab', { name: /^Planned goals/ }).click(); await w.waitForTimeout(300);
   ok('Planned goals lists the doctorate with the points it will add', /Doctor of Philosophy[\s\S]*\+40 pts/i.test(await w.locator('main').innerText()));
-  await w.getByRole('tab', { name: 'Requirements by KRA' }).click(); await w.waitForTimeout(300);
+  await w.getByRole('tab', { name: 'Records by KRA' }).click(); await w.waitForTimeout(300);
   ok('Requirements show only what applies by default', await w.locator('.jc-ind').count() < 20, `${await w.locator('.jc-ind').count()} shown`);
   await w.locator('#kra-III .jc-head').click(); await w.waitForTimeout(300);
   const grid = w.locator('#kra-III table.jc-matrix').first();

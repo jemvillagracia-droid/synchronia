@@ -19,6 +19,9 @@ export function portfolioImportRouter(db, { pdfRenderer } = {}) {
   r.post('/ld/import', (req, res) => res.status(201).json(pds.commitPdsImport(db, u(req), req.body || {})));
   // DBM-CHED credentials checklist (JC No. 01 s. 2026): claims, document statuses, planned goals, export and tracker import.
   r.get('/jc', (req, res) => res.json(jc.checklist(db, u(req))));
+  r.get('/jc/simple', (req, res) => res.json(jc.simpleChecklist(db, u(req))));
+  r.put('/jc/simple/:code', (req, res) => res.json(jc.setSimple(db, u(req), req.params.code, req.body || {})));
+  r.post('/jc/simple/export', async (req, res) => res.status(201).json(await jc.exportSimple(db, u(req), req.body || {}, { pdfRenderer })));
   r.post('/jc/claims', (req, res) => res.status(201).json(jc.addClaim(db, u(req), req.body || {})));
   r.put('/jc/claims/:id', (req, res) => res.json(jc.updateClaim(db, u(req), req.params.id, req.body || {})));
   r.delete('/jc/claims/:id', (req, res) => res.json(jc.removeClaim(db, u(req), req.params.id)));

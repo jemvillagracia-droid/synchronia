@@ -71,6 +71,25 @@ test('the tracker exports to Word and Excel, verified by re-opening the files', 
   await assert.rejects(() => jc.exportChecklist(db, uid, { format: 'rtf' }), /Word, PDF or Excel/);
 });
 
+test('simple checklist: tick a requirement, its documents, notes; export', async () => {
+  let s = jc.simpleChecklist(db, uid);
+  assert.equal(s.counts.total, jc.INDICATORS.size);
+  const code = 'IV.B.2.1'; const n = jc.INDICATORS.get(code).evidence.length;
+  let r = jc.setSimple(db, uid, code, { docs: { 0: true } });
+  assert.equal(r.done, false); assert.equal(r.docs[0], true);
+  r = jc.setSimple(db, uid, code, { docs: Object.fromEntries([...Array(n).keys()].map((i) => [i, true])) });
+  assert.equal(r.done, true, 'ticking every document completes the requirement');
+  r = jc.setSimple(db, uid, code, { docs: { 1: false } });
+  assert.equal(r.done, false, 'unticking one reopens it');
+  r = jc.setSimple(db, uid, 'IV.A.1', { done: true, note: 'PAP member' });
+  assert.ok(r.done && r.docs.every(Boolean) && r.note === 'PAP member', 'ticking a requirement ticks its documents');
+  s = jc.simpleChecklist(db, uid);
+  assert.equal(s.counts.done, 1);
+  assert.throws(() => jc.setSimple(db, uid, 'X.Y', { done: true }), /Unknown requirement/);
+  assert.throws(() => jc.setSimple(db, uid, code, { docs: { 99: true } }), /Unknown document/);
+  for (const format of ['xlsx', 'docx']) assert.ok((await jc.exportSimple(db, uid, { format })).validation.ok, format);
+});
+
 test('the reclassification CV follows the four KRAs and the analyzer checks them', () => {
   const r = cv.createCv(db, uid, { name: 'Reclassification CV', cv_type: 'reclassification' });
   const secs = db.prepare('SELECT section_key, heading, visible FROM cv_sections WHERE cv_profile_id = ? ORDER BY sort_order').all(r.id).filter((x) => x.visible);

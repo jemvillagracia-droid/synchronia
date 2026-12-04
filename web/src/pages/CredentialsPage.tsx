@@ -30,14 +30,14 @@ const UNIT: Record<string, string> = { each: '', hour: ' per hour', year: ' per 
 const pts = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
 const short = (code: string) => code.replace(/^[IV]+\./, '');
 
-type Tab = 'overview' | 'requirements' | 'documents' | 'goals';
-const TABS: [Tab, string][] = [['overview', 'Overview'], ['requirements', 'Requirements by KRA'], ['documents', 'Documents'], ['goals', 'Planned goals']];
+type Tab = 'checklist' | 'overview' | 'requirements' | 'documents' | 'goals';
+const TABS: [Tab, string][] = [['checklist', 'Checklist'], ['overview', 'Tracker overview'], ['requirements', 'Records by KRA'], ['documents', 'Documents'], ['goals', 'Planned goals']];
 
 export function CredentialsPage() {
   const { toast, openRecord } = useApp();
   const [params, setParams] = useSearchParams();
-  const tab = (TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'overview') as Tab;
-  const go = (t: Tab) => setParams(t === 'overview' ? {} : { tab: t });
+  const tab = (TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'checklist') as Tab;
+  const go = (t: Tab) => setParams(t === 'checklist' ? {} : { tab: t });
   const [c, setC] = useState<Checklist | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem('synchronia-jc-open') || '{"I":true}'); } catch { return { I: true }; } });
   const [relevant, setRelevant] = useState(() => { try { return localStorage.getItem('synchronia-jc-all') !== '1'; } catch { return true; } });
@@ -87,14 +87,16 @@ export function CredentialsPage() {
       <div>
         <div className="crumb"><span className="bar" /><span className="label">Professional Development · Credentials Tracker</span></div>
         <h1 className="display">Credentials Tracker</h1>
-        <div className="sub">Faculty position reclassification — DBM-CHED JC No. 01, s. 2026 (Enhanced IG of JC No. 3, s. 2022), Annex A. Every requirement, the record you claim for it, and each document still to secure.</div>
+        <div className="sub">Faculty position reclassification — DBM-CHED JC No. 01, s. 2026 (Enhanced IG of JC No. 3, s. 2022), Annex A. Tick off every requirement and document as you prepare; the tracker tabs follow the records you claim and their points.</div>
       </div>
       <div className="actions">
         <input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void readTracker(f); }} />
         <button className="btn" onClick={() => file.current?.click()} disabled={busy === 'import'}><Icon name="upload" />{busy === 'import' ? 'Reading…' : 'Import tracker (Excel)'}</button>
-        <button className="btn" onClick={() => exportAs('xlsx')} disabled={!!busy}><Icon name="download" />Excel</button>
-        <button className="btn" onClick={() => exportAs('docx')} disabled={!!busy}><Icon name="download" />Word</button>
-        <button className="btn" onClick={() => exportAs('pdf')} disabled={!!busy}><Icon name="download" />PDF</button>
+        {tab !== 'checklist' && <>
+          <button className="btn" onClick={() => exportAs('xlsx')} disabled={!!busy}><Icon name="download" />Excel</button>
+          <button className="btn" onClick={() => exportAs('docx')} disabled={!!busy}><Icon name="download" />Word</button>
+          <button className="btn" onClick={() => exportAs('pdf')} disabled={!!busy}><Icon name="download" />PDF</button>
+        </>}
       </div>
     </div>
   );
@@ -113,6 +115,8 @@ export function CredentialsPage() {
           </button>
         ))}
       </div>
+
+      {tab === 'checklist' && <SimpleChecklist />}
 
       {tab === 'overview' && (
         <>
@@ -177,7 +181,7 @@ export function CredentialsPage() {
           <div className="between wrap" style={{ gap: 8, marginBottom: 'var(--s-3)' }}>
             <div className="seg" role="group" aria-label="Which requirements">
               <button aria-pressed={relevant} onClick={() => showAll(false)}>What applies to me</button>
-              <button aria-pressed={!relevant} onClick={() => showAll(true)}>All 83 requirements</button>
+              <button aria-pressed={!relevant} onClick={() => showAll(true)}>All {c.kras.reduce((n, k) => n + k.criteria.reduce((m, cr) => m + cr.indicators.length, 0), 0)} requirements</button>
             </div>
             <span className="row" style={{ gap: 8 }}>
               <button className="btn btn-sm btn-ghost" onClick={() => { const all = Object.fromEntries(c.kras.map((k) => [k.code, true])); setOpen(all); }}>Expand all</button>
@@ -196,7 +200,7 @@ export function CredentialsPage() {
                 </header>
                 {open[k.code] && (
                   <div className="panel-body stack">
-                    {!crits.length && <div className="faint">Nothing claimed or suggested here yet. Choose “All 83 requirements” to claim something without a portfolio record.</div>}
+                    {!crits.length && <div className="faint">Nothing claimed or suggested here yet. Choose “All requirements” to claim something without a portfolio record.</div>}
                     {crits.map((cr) => (
                       <div key={cr.code} className="jc-crit">
                         <h3>Criterion {cr.code.split('.').pop()} — {cr.title}<span className="jc-crit-score"><b>{pts(cr.estimated)}</b> / {cr.max}{cr.bonus ? ' bonus' : ''}</span></h3>
@@ -268,6 +272,115 @@ export function CredentialsPage() {
       {plan && <ImportDialog plan={plan} setPlan={setPlan} onDone={() => { setPlan(null); dataChanged(); }} />}
     </div>
   );
+}
+
+interface SimpleItem { code: string; title: string; points: number | null; unit: string; done: boolean; note: string; docs: { index: number; label: string; short: string; done: boolean }[] }
+interface Simple { source: string; counts: { total: number; done: number; docs_total: number; docs_done: number }; kras: { code: string; title: string; max: number; criteria: { code: string; title: string; max: number; bonus: boolean; items: SimpleItem[] }[] }[] }
+
+/**
+ * The simple checklist: every DBM-CHED requirement with a tick box, and its documents as tick boxes beside it.
+ * Nothing needs a portfolio record; ticks save as you click.
+ */
+function SimpleChecklist() {
+  const { toast } = useApp();
+  const [c, setC] = useState<Simple | null>(null);
+  const [show, setShow] = useState<'all' | 'todo' | 'done'>('all');
+  const [open, setOpen] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem('synchronia-jc-simple-open') || '{"I":true,"II":true,"III":true,"IV":true}'); } catch { return { I: true, II: true, III: true, IV: true }; } });
+  const [busy, setBusy] = useState('');
+  useEffect(() => { api.get<Simple>('/portfolio/jc/simple').then(setC).catch((e) => toast((e as Error).message, 'error')); }, [toast]);
+  const toggle = (k: string) => setOpen((o) => { const n = { ...o, [k]: !o[k] }; try { localStorage.setItem('synchronia-jc-simple-open', JSON.stringify(n)); } catch { /* this session only */ } return n; });
+  /** Applies the change on screen at once, then saves; the server's answer settles the requirement's state. */
+  function save(code: string, body: { done?: boolean; docs?: Record<number, boolean>; note?: string }, local: (i: SimpleItem) => SimpleItem) {
+    setC((x) => x && recount({ ...x, kras: x.kras.map((k) => ({ ...k, criteria: k.criteria.map((cr) => ({ ...cr, items: cr.items.map((i) => (i.code === code ? local(i) : i)) })) })) }));
+    api.put<{ done: boolean; docs: boolean[]; note: string | null }>(`/portfolio/jc/simple/${encodeURIComponent(code)}`, body)
+      .then((r) => setC((x) => x && recount({ ...x, kras: x.kras.map((k) => ({ ...k, criteria: k.criteria.map((cr) => ({ ...cr, items: cr.items.map((i) => (i.code === code ? { ...i, done: r.done, note: r.note || '', docs: i.docs.map((d) => ({ ...d, done: r.docs[d.index] })) } : i)) })) })) })))
+      .catch((e) => { toast(`Not saved: ${(e as Error).message}`, 'error'); api.get<Simple>('/portfolio/jc/simple').then(setC).catch(() => {}); });
+  }
+  async function exportAs(format: 'xlsx' | 'docx' | 'pdf') {
+    setBusy(format);
+    try { const r = await api.post<{ download: string; file_name: string }>('/portfolio/jc/simple/export', { format }); download(r.download, r.file_name); toast(`Exported ${r.file_name}`, 'ok'); }
+    catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(''); }
+  }
+  if (!c) return <div className="skeleton" style={{ height: 320 }} />;
+  const pct = Math.round((c.counts.done / c.counts.total) * 100);
+  return (
+    <>
+      <div className="sc-head">
+        <div className="sc-progress">
+          <span className="label">Ready</span><b>{c.counts.done}</b><span className="faint">of {c.counts.total} requirements · {c.counts.docs_done} of {c.counts.docs_total} documents</span>
+          <span className="meter" aria-hidden><i style={{ width: `${pct}%` }} /></span>
+        </div>
+        <div className="row wrap" style={{ gap: 8 }}>
+          <div className="seg" role="group" aria-label="Show">
+            {([['all', 'All'], ['todo', 'To do'], ['done', 'Done']] as const).map(([k, l]) => <button key={k} aria-pressed={show === k} onClick={() => setShow(k)}>{l}</button>)}
+          </div>
+          <button className="btn btn-sm" onClick={() => exportAs('xlsx')} disabled={!!busy}><Icon name="download" />Excel</button>
+          <button className="btn btn-sm" onClick={() => exportAs('docx')} disabled={!!busy}><Icon name="download" />Word</button>
+          <button className="btn btn-sm" onClick={() => exportAs('pdf')} disabled={!!busy}><Icon name="download" />PDF</button>
+        </div>
+      </div>
+      <p className="faint" style={{ fontSize: 13, margin: '0 0 var(--s-3)' }}>Tick a requirement when you have it, and its documents as you collect them. Ticking every document completes the requirement. This checklist stands on its own; the other tabs track records and points in detail.</p>
+      {c.kras.map((k) => {
+        const items = k.criteria.flatMap((cr) => cr.items); const d = items.filter((i) => i.done).length;
+        return (
+          <section key={k.code} className="panel sc-kra">
+            <header className="panel-head">
+              <button className="jc-head" aria-expanded={!!open[k.code]} onClick={() => toggle(k.code)}>
+                <span className="code">KRA {k.code}</span><h2>{k.title}</h2>
+                <span className="jc-score"><b>{d}</b> / {items.length} ready</span><Icon name={open[k.code] ? 'up' : 'down'} size={16} />
+              </button>
+            </header>
+            {open[k.code] && (
+              <div className="panel-body">
+                {k.criteria.map((cr) => {
+                  const rows = cr.items.filter((i) => show === 'all' || (show === 'done' ? i.done : !i.done));
+                  if (!rows.length) return null;
+                  return (
+                    <div key={cr.code} className="sc-crit">
+                      <h3>Criterion {cr.code.split('.').pop()} — {cr.title}<span className="faint"> · maximum {cr.max}{cr.bonus ? ' (bonus)' : ''}</span></h3>
+                      <div className="jc-scroll">
+                        <table className="sc-table">
+                          <colgroup><col style={{ width: 44 }} /><col style={{ width: 70 }} /><col /><col style={{ width: 96 }} /><col style={{ width: '38%' }} /></colgroup>
+                          <thead><tr><th aria-label="Done" /><th>Code</th><th>Requirement</th><th>Points</th><th>Documents</th></tr></thead>
+                          <tbody>
+                            {rows.map((i) => (
+                              <tr key={i.code} className={i.done ? 'done' : ''}>
+                                <td className="c"><input type="checkbox" className="check sc-main" checked={i.done} aria-label={`${i.title}: have it`}
+                                  onChange={(e) => save(i.code, { done: e.target.checked }, (x) => ({ ...x, done: e.target.checked, docs: x.docs.map((dd) => ({ ...dd, done: e.target.checked })) }))} /></td>
+                                <td className="code">{short(i.code)}</td>
+                                <td><span className="sc-title">{i.title}</span>
+                                  <input className="sc-note" defaultValue={i.note} placeholder="Add a note…" aria-label={`Note for ${i.title}`} maxLength={500}
+                                    onBlur={(e) => { if (e.target.value.trim() !== i.note) save(i.code, { note: e.target.value }, (x) => ({ ...x, note: e.target.value.trim() })); }} /></td>
+                                <td className="pts">{i.points == null ? '—' : `${i.points}${i.unit === 'each' ? '' : i.unit === 'rating' ? ' × rating' : ` / ${i.unit}`}`}</td>
+                                <td><span className="sc-docs">
+                                  {i.docs.map((dd) => (
+                                    <label key={dd.index} className={`sc-doc ${dd.done ? 'on' : ''}`} title={dd.label}>
+                                      <input type="checkbox" className="check" checked={dd.done}
+                                        onChange={(e) => save(i.code, { docs: { [dd.index]: e.target.checked } }, (x) => { const docs = x.docs.map((y) => (y.index === dd.index ? { ...y, done: e.target.checked } : y)); return { ...x, docs, done: docs.every((y) => y.done) }; })} />
+                                      {dd.short}
+                                    </label>
+                                  ))}
+                                </span></td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })}
+      <p className="faint" style={{ fontSize: 12 }}>Source: {c.source}.</p>
+    </>
+  );
+}
+function recount(x: Simple): Simple {
+  const items = x.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.items));
+  return { ...x, counts: { total: items.length, done: items.filter((i) => i.done).length, docs_total: items.reduce((n, i) => n + i.docs.length, 0), docs_done: items.reduce((n, i) => n + i.docs.filter((d) => d.done).length, 0) } };
 }
 
 /**
