@@ -323,8 +323,11 @@ function Appearance() {
       <section className="panel">
         <header className="panel-head"><span className="code">THM</span><h2>Theme</h2></header>
         <div className="panel-body stack">
-          <div className="theme-grid" role="radiogroup" aria-label="Colour theme">
-            {THEMES.map((t) => {
+          {([['SYNCHRONIA', 'SYNCHRONIA themes'], ['MAGI', 'MAGI themes · the palettes of the MAGI System']] as const).map(([g, heading]) => (
+          <div key={g} className="stack" style={{ gap: 8 }}>
+          <h3 className="theme-group">{heading}</h3>
+          <div className="theme-grid" role="radiogroup" aria-label={heading}>
+            {THEMES.filter((t) => (t.group || 'SYNCHRONIA') === g).map((t) => {
               const on = (prefs.theme || 'violet') === t.key;
               return (
                 <button key={t.key} type="button" role="radio" aria-checked={on} className={`theme-card ${on ? 'on' : ''}`}
@@ -335,6 +338,8 @@ function Appearance() {
               );
             })}
           </div>
+          </div>
+          ))}
           <p className="faint" style={{ margin: 0, fontSize: 13 }}>Applies at once and is remembered. Documents you export are not affected; they always print in black on white.</p>
         </div>
       </section>

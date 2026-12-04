@@ -29,7 +29,7 @@ const PROFILE_FIELDS = {
 };
 const MODES = ['instructor', 'researcher', 'faculty_development'];
 
-const THEMES = ['violet', 'violet-green', 'crimson-orange', 'orange-white', 'blue-white', 'black-silver', 'pink-green', 'steel-grey', 'light', 'sepia'];
+const THEMES = ['violet', 'violet-green', 'crimson-orange', 'orange-white', 'blue-white', 'black-silver', 'pink-green', 'steel-grey', 'light', 'sepia', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
 
 export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health = {} } = {}) {
   try { const pp = db.prepare('SELECT paper_size FROM user_profiles ORDER BY user_id LIMIT 1').get(); if (pp) setDefaultPaper(pp.paper_size); } catch { /* before the first profile exists */ }
