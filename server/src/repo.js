@@ -71,7 +71,9 @@ export function validate(db, userId, r, input, { partial = false } = {}) {
       case 'int':
       case 'real': {
         const n = Number(v);
-        if (!Number.isFinite(n) || (f.type === 'int' && !Number.isInteger(n))) { errors[name] = 'Must be a number'; break; }
+        if (!Number.isFinite(n) || (f.type === 'int' && !Number.isInteger(n))) { errors[name] = f.type === 'int' ? 'Must be a whole number' : 'Must be a number'; break; }
+        // Absurd magnitudes (1e308, beyond exact integers) are typing mistakes, never real counts, points or amounts.
+        if (f.type === 'int' ? !Number.isSafeInteger(n) : Math.abs(n) > 1e12) { errors[name] = 'This number is too large'; break; }
         if (f.min !== undefined && n < f.min) { errors[name] = `Must be ≥ ${f.min}`; break; }
         if (f.max !== undefined && n > f.max) { errors[name] = `Must be ≤ ${f.max}`; break; }
         out[name] = n;

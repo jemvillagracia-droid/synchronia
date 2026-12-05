@@ -323,3 +323,13 @@ test('migration 002 moves Phase 1 captured accomplishments into the portfolio', 
   assert.equal(migrated.prepare('SELECT COUNT(*) n FROM activities WHERE deleted_at IS NULL').get().n, 1);
   migrated.close();
 });
+
+test('numbers: absurd magnitudes are refused with a message, not stored', async () => {
+  const c = await call('POST', '/records/courses', { code: 'QA 101', title: 'Number limits' });
+  assert.equal(c.status, 201);
+  for (const v of [1e308, 2 ** 60, 'abc']) {
+    const r = await call('POST', '/records/teaching_assignments', { course_id: c.body.id, academic_year: '2026-2027', semester: 'first', student_count: v });
+    assert.equal(r.status, 422, `student_count ${v}`);
+    assert.ok(r.body.details.student_count);
+  }
+});
