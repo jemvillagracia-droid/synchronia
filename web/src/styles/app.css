@@ -2080,3 +2080,25 @@ html[data-motion='reduced'] .skeleton { animation: skelShow 1ms linear 200ms for
 /* Theme QC: on accent fills, text is always the on-accent colour at full strength (hover included). */
 .nav .nav-item.active .code, .nav .nav-item.active:hover .code { color: var(--on-accent); }
 .panel-head .jc-score, .panel-head .save-ind { opacity: 1; }
+.btn:disabled { opacity: .58; } /* still clearly inactive, but its label stays legible in every theme */
+/* A selected radio-style option looks like every other selected option: accent fill with on-accent text. */
+.seg button[aria-checked='true'] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+/* Profile initial: theme border, full-contrast letter. */
+.avatar { color: var(--text); }
+/* Report readouts follow the theme's status colours (fixed greys/greens were for dark surfaces only). */
+.sup-evidenced-text .io-v { color: var(--ok); } .sup-system-text .io-v { color: var(--text-2); }
+/* Chips inside accent-filled headers: the backing and border follow the on-accent colour, so dark text on bright accents keeps its contrast. */
+.panel-head .code, .panel-head .tag, .panel-head .tag[class*="st-"] { color: var(--on-accent); background: color-mix(in srgb, var(--on-accent) 12%, transparent); border-color: color-mix(in srgb, var(--on-accent) 55%, transparent); }
+.panel-head .code, .panel-head .tag, .panel-head .tag[class*="st-"] { background: transparent; }
+/* MAGI subsystem tiles with no data yet: a tint of the theme's own MAGI colour, not a fixed purple. */
+.nexus-page .magi-block.no_data { background: color-mix(in srgb, var(--nx-magi, var(--accent)) 24%, var(--bg-2)); color: var(--text); }
+.nexus-page .magi-block.no_data .magi-status, .nexus-page .magi-block.no_data .magi-sys { color: var(--text-2); }
+/* Command deck frame colour: the Evangelion orange in the default Violet scheme, the theme's second accent in every other theme. */
+.nexus-page { --nx-frame: #ff8c1a; }
+html[data-theme] .nexus-page { --nx-frame: var(--accent-2); }
+.nexus-page .eva-cap { border-bottom-color: color-mix(in srgb, var(--nx-frame) 45%, transparent); }
+.nexus-page .magi-block { box-shadow: 0 0 0 2px var(--nx-frame) inset; }
+.nexus-page .magi-core { border-color: var(--nx-frame); background: var(--nx-base); }
+.nexus-page .eva-count-row .u { color: var(--nx-frame); }
+.nexus-page .eva-ampm span:not(.on) { color: var(--nx-sub); border-color: var(--nx-line); }
+.nexus-page .eva-tile { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nx-frame) 18%, transparent), 0 0 24px -12px color-mix(in srgb, var(--nx-frame) 50%, transparent); }

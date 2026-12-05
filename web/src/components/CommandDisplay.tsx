@@ -104,7 +104,7 @@ function SyncGraph({ a }: { a: Command['activity'] }) {
             ))}
           </defs>
           {Array.from({ length: 9 }).map((_, i) => (
-            <line key={i} x1="0" x2={W} y1={PAD + (i * (H - PAD * 2)) / 8} y2={PAD + (i * (H - PAD * 2)) / 8} stroke={i < 4 ? '#6a4bb8' : '#9a3f86'} strokeOpacity=".35" strokeWidth="1" />
+            <line key={i} x1="0" x2={W} y1={PAD + (i * (H - PAD * 2)) / 8} y2={PAD + (i * (H - PAD * 2)) / 8} style={{ stroke: i < 4 ? 'var(--accent)' : 'var(--nx-magenta)' }} strokeOpacity=".35" strokeWidth="1" />
           ))}
           {layers.map((l) => <path key={l.key} d={l.path} fill={`url(#g-${l.key})`} />)}
           {layers.map((l) => <path key={`${l.key}-l`} d={l.line} fill="none" stroke="#fff" strokeOpacity=".85" strokeWidth="1.2" filter="url(#glow)" />)}

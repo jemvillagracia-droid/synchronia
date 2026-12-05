@@ -133,3 +133,10 @@ html[data-theme='magi-eva13'] {
 /* Light MAGI palettes: deepen the second accent so titles and links keep their contrast on pale surfaces. */
 html[data-theme='magi-rei'] { --accent-2: #1f6f96; --violet-2: #1f6f96; }
 html[data-theme='magi-eva04'] { --accent-2: #3a444f; --violet-2: #3a444f; }
+/* Light MAGI palettes: faint text and status green deepened to reach 4.5:1 on their pale surfaces. */
+html[data-theme='magi-rei'] { --text-3: #566878; --ok: #0f6e3e; --nx-dim-c: #566878; }
+html[data-theme='magi-eva04'] { --text-3: #58616c; --ok: #0f6e3e; --nx-dim-c: #58616c; }
+/* Dark MAGI palettes whose orange role colour fell under 4.5:1: lifted toward the text colour. */
+html[data-theme='magi-gendo'] { --orange: #e65860; }
+/* Dark MAGI palettes: second accent lifted where it fell under 4.5:1 as text. */
+html[data-theme='magi-gendo'] { --accent-2: #e65860; --violet-2: #e65860; }
