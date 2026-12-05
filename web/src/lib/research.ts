@@ -12,7 +12,7 @@ export interface ProjectCard {
   ethics: { status: string; expiry_date: string | null } | null;
 }
 export interface Overview {
-  stages: Stage[]; projects: ProjectCard[]; groups: { active: number; in_development: number; completed: number };
+  stages: Stage[]; projects: ProjectCard[]; stage_counts: Record<string, number>; total_projects: number; board_per_stage: number; groups: { active: number; in_development: number; completed: number };
   captured: { id: number; title: string; body: string | null; created_at: string }[];
   manuscripts: { id: number; title: string; kind: string; status: string; target: string | null; project_id: number | null; project_title: string | null; updated_at: string; sections: number; sections_done: number; word_limit: number | null }[];
   submissions: any[]; deadlines: { date: string; kind: string; title: string; project_id: number | null; type: string; id: number; overdue: boolean }[];

@@ -2,7 +2,7 @@
 // literature, instruments, ethics, submissions, funding and collaborators link to it. Publications and conference
 // presentations stay the portfolio/CV records of what was disseminated. Progress is counted from milestones only.
 import { HttpError, audit, create, update, get as getRecord, getResource, reindex, createHooks, updateHooks } from '../repo.js';
-import { tx } from '../db.js';
+import { tx, inChunks } from '../db.js';
 import { sanitize, wordCount, plainText, para } from '../richdoc.js';
 import { plural } from '../text.js';
 
@@ -89,7 +89,8 @@ const MILESTONE_TEMPLATES = {
 
 function projectRows(db, userId, ids) {
   if (!ids.length) return {};
-  const q = (sql) => db.prepare(sql.replace('$IDS', ids.map(() => '?').join(','))).all(userId, ...ids);
+  // Ids go in chunks: SQLite caps the number of bound values per statement, and a large library has tens of thousands of projects.
+  const q = (sql) => inChunks(ids, (c, ph) => db.prepare(sql.replace('$IDS', ph)).all(userId, ...c));
   const by = (rows, key = 'project_id') => rows.reduce((m, r) => ((m[r[key]] ||= []).push(r), m), {});
   return {
     milestones: by(q('SELECT * FROM research_milestones WHERE user_id = ? AND deleted_at IS NULL AND project_id IN ($IDS) ORDER BY sort_order, COALESCE(due_date, \'9999\'), id')),
@@ -226,22 +227,48 @@ function recent(db, userId, limit = 15, projectId = null) {
   return rows.filter(belongs).slice(0, limit);
 }
 
-export function overview(db, userId, { archived = false } = {}) {
-  const list = stages(db, userId);
-  const projects = db.prepare(`SELECT * FROM research_projects WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS ${archived ? 'NOT ' : ''}NULL ORDER BY updated_at DESC`).all(userId);
+/** Project cards (progress, next action, counts) for the given project rows. */
+function shapeProjects(db, userId, projects, list = stages(db, userId)) {
   const r = projectRows(db, userId, projects.map((p) => p.id));
-  const pub = db.prepare("SELECT research_project_id, COUNT(*) n FROM publications WHERE user_id = ? AND deleted_at IS NULL GROUP BY research_project_id").all(userId);
-  const pres = db.prepare("SELECT research_project_id, COUNT(*) n FROM conference_presentations WHERE user_id = ? AND deleted_at IS NULL GROUP BY research_project_id").all(userId);
-  const shaped = projects.map((p) => {
+  const ids = projects.map((p) => p.id); const countBy = (table) => {
+    const m = {}; for (const x of inChunks(ids, (c, ph) => db.prepare(`SELECT research_project_id, COUNT(*) n FROM ${table} WHERE user_id = ? AND deleted_at IS NULL AND research_project_id IN (${ph}) GROUP BY research_project_id`).all(userId, ...c))) m[x.research_project_id] = x.n;
+    return m; };
+  const pub = countBy('publications'); const pres = countBy('conference_presentations');
+  return projects.map((p) => {
     const rr = Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v[p.id] || []]));
     return {
       id: p.id, title: p.title, stage: p.stage, stage_label: stageLabel(list, p.stage), role: p.role, research_area: p.research_area, tags: p.tags,
       updated_at: p.updated_at, archived_at: p.archived_at, progress: progressOf(rr.milestones), next_action: nextAction(p, rr),
       counts: { documents: rr.documents.length, literature: rr.literature.length, instruments: rr.instruments.length, open_tasks: rr.tasks.filter((t) => ['open', 'in_progress'].includes(t.status)).length,
-        publications: pub.find((x) => x.research_project_id === p.id)?.n || 0, presentations: pres.find((x) => x.research_project_id === p.id)?.n || 0 },
+        publications: pub[p.id] || 0, presentations: pres[p.id] || 0 },
       ethics: rr.ethics[0] ? { status: rr.ethics[0].status, expiry_date: rr.ethics[0].expiry_date } : null,
     };
   });
+}
+
+export const BOARD_PER_STAGE = 12;
+
+/** One page of project cards, filtered by stage and words in the title, area or tags (newest change first). */
+export function projectPage(db, userId, { stage, q, archived, offset, limit } = {}) {
+  const where = ['user_id = ?', 'deleted_at IS NULL', `archived_at IS ${archived === '1' || archived === true ? 'NOT ' : ''}NULL`]; const args = [userId];
+  if (stage) { where.push('stage = ?'); args.push(String(stage)); }
+  if (q && String(q).trim()) { const like = `%${String(q).trim().slice(0, 100)}%`; where.push('(title LIKE ? OR research_area LIKE ? OR tags LIKE ? OR problem LIKE ?)'); args.push(like, like, like, like); }
+  const lim = Math.min(200, Math.max(1, Number(limit) || 60)); const off = Math.max(0, Number(offset) || 0);
+  const total = db.prepare(`SELECT COUNT(*) n FROM research_projects WHERE ${where.join(' AND ')}`).get(...args).n;
+  const rows = db.prepare(`SELECT * FROM research_projects WHERE ${where.join(' AND ')} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, lim, off);
+  return { items: shapeProjects(db, userId, rows), total, offset: off, limit: lim };
+}
+
+export function overview(db, userId, { archived = false } = {}) {
+  const list = stages(db, userId);
+  const arch = `archived_at IS ${archived ? 'NOT ' : ''}NULL`;
+  // Every stage's count comes from the database; only the newest few cards per stage are built, so the board stays quick at any size.
+  const stageCounts = Object.fromEntries(db.prepare(`SELECT stage, COUNT(*) n FROM research_projects WHERE user_id = ? AND deleted_at IS NULL AND ${arch} GROUP BY stage`).all(userId).map((x) => [x.stage, x.n]));
+  const projects = db.prepare(`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY stage ORDER BY updated_at DESC, id DESC) AS rn FROM research_projects
+    WHERE user_id = ? AND deleted_at IS NULL AND ${arch}) WHERE rn <= ? ORDER BY updated_at DESC, id DESC`).all(userId, BOARD_PER_STAGE);
+  const shaped = shapeProjects(db, userId, projects, list);
+  const totalProjects = Object.values(stageCounts).reduce((a, b) => a + b, 0);
+  const sum = (keys, not = false) => Object.entries(stageCounts).filter(([k]) => keys.includes(k) !== not).reduce((a, [, n]) => a + n, 0);
   const captured = db.prepare(`SELECT id, title, body, event_date, created_at FROM activities WHERE user_id = ? AND deleted_at IS NULL AND kind IN ('idea','research_note')
     AND (module = 'research' OR kind = 'idea') AND developed_into_project_id IS NULL ORDER BY created_at DESC LIMIT 30`).all(userId);
   const manuscripts = db.prepare(`SELECT d.id, d.title, d.kind, d.status, d.target, d.project_id, d.updated_at, d.word_limit, p.title AS project_title,
@@ -257,10 +284,9 @@ export function overview(db, userId, { archived = false } = {}) {
     instruments: db.prepare('SELECT COUNT(*) n FROM research_instruments WHERE user_id = ? AND deleted_at IS NULL').get(userId).n,
     archived: db.prepare('SELECT COUNT(*) n FROM research_projects WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS NOT NULL').get(userId).n,
   };
-  const active = shaped.filter((p) => !['idea', 'question', 'completed', 'discontinued'].includes(p.stage));
   return {
-    stages: list, projects: shaped,
-    groups: { active: active.length, in_development: shaped.filter((p) => ['idea', 'question'].includes(p.stage)).length, completed: shaped.filter((p) => p.stage === 'completed').length },
+    stages: list, projects: shaped, stage_counts: stageCounts, total_projects: totalProjects, board_per_stage: BOARD_PER_STAGE,
+    groups: { active: sum(['idea', 'question', 'completed', 'discontinued'], true), in_development: sum(['idea', 'question']), completed: stageCounts.completed || 0 },
     captured, manuscripts, submissions, deadlines: deadlines(db, userId), recent: recent(db, userId), counts,
     next_actions: shaped.filter((p) => p.next_action && p.next_action.kind !== 'none').sort((a, b) => Number(b.next_action.urgent) - Number(a.next_action.urgent)).slice(0, 6)
       .map((p) => ({ project_id: p.id, project: p.title, ...p.next_action })),
@@ -313,7 +339,12 @@ export function findDuplicates(db, userId, { doi, title, year, exclude } = {}) {
   if (d) out.push(...db.prepare('SELECT id, title, authors, year, doi FROM literature WHERE user_id = ? AND deleted_at IS NULL AND lower(doi) = lower(?)').all(userId, d));
   const t = norm(title);
   if (t.length >= 12) {
-    for (const r of db.prepare('SELECT id, title, authors, year, doi FROM literature WHERE user_id = ? AND deleted_at IS NULL').all(userId)) {
+    // Narrow by the longest plain-ASCII word first (any equal title contains it), so the check stays quick in a large library.
+    const word = t.split(' ').filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length)[0];
+    const rows = word && word.length >= 4
+      ? db.prepare("SELECT id, title, authors, year, doi FROM literature WHERE user_id = ? AND deleted_at IS NULL AND instr(lower(title), ?) > 0").all(userId, word)
+      : db.prepare('SELECT id, title, authors, year, doi FROM literature WHERE user_id = ? AND deleted_at IS NULL').all(userId);
+    for (const r of rows) {
       if (norm(r.title) === t && (!year || !r.year || String(r.year) === String(year)) && !out.some((o) => o.id === r.id)) out.push(r);
     }
   }
@@ -340,15 +371,17 @@ export function linkLiterature(db, userId, projectId, litId, link = true) {
   return { ok: true };
 }
 
-export function literatureList(db, userId, { project_id: projectId, q, theme } = {}) {
+export function literatureList(db, userId, { project_id: projectId, q, theme, all = false } = {}) {
   const where = ['l.user_id = ?', 'l.deleted_at IS NULL'];
   const args = [userId];
   if (projectId) { where.push('l.id IN (SELECT literature_id FROM research_project_literature WHERE project_id = ?)'); args.push(Number(projectId)); }
   if (theme) { where.push('l.theme = ?'); args.push(String(theme)); }
   if (q) { where.push("(l.title LIKE ? OR l.authors LIKE ? OR l.tags LIKE ? OR l.source LIKE ? OR l.findings LIKE ? OR l.relevance LIKE ?)"); const like = `%${String(q).slice(0, 100)}%`; args.push(like, like, like, like, like, like); }
   const rows = db.prepare(`SELECT l.*, (SELECT group_concat(project_id) FROM research_project_literature WHERE literature_id = l.id) AS project_ids
-    FROM literature l WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.year, '0') DESC, l.title LIMIT 1000`).all(...args);
+    FROM literature l WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.year, '0') DESC, l.title${all ? '' : ' LIMIT 1000'}`).all(...args);
+  const total = all || rows.length < 1000 ? rows.length : db.prepare(`SELECT COUNT(*) n FROM literature l WHERE ${where.join(' AND ')}`).get(...args).n;
   return {
+    total,
     items: rows.map((r) => ({ ...r, project_ids: r.project_ids ? String(r.project_ids).split(',').map(Number) : [], apa: apa(r) })),
     themes: db.prepare("SELECT DISTINCT theme FROM literature WHERE user_id = ? AND deleted_at IS NULL AND theme IS NOT NULL AND theme <> '' ORDER BY theme").all(userId).map((r) => r.theme),
   };
@@ -388,7 +421,7 @@ export function apaParts(l) {
 export const apa = (l) => apaParts(l).map((p) => p.t).join('').replace(/\s+/g, ' ').trim();
 
 export function citations(db, userId, { project_id: projectId, format = 'apa', ids } = {}) {
-  let items = literatureList(db, userId, { project_id: projectId }).items;
+  let items = literatureList(db, userId, { project_id: projectId, all: true }).items;
   if (ids) { const want = new Set(String(ids).split(',').map(Number)); items = items.filter((i) => want.has(i.id)); }
   items.sort((a, b) => apa(a).localeCompare(apa(b)));
   if (format === 'apa') return { mime: 'text/plain', ext: 'txt', body: items.map(apa).join('\n\n') };

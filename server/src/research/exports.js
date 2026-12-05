@@ -39,7 +39,7 @@ export async function render(db, userId, { doc, title, format, landscape = false
 export async function exportDocument(db, userId, id, format, opts) {
   const v = documentView(db, userId, id);
   const d = v.document;
-  const lit = d.project_id ? literatureList(db, userId, { project_id: d.project_id }).items.sort((a, b) => apa(a).localeCompare(apa(b))) : [];
+  const lit = d.project_id ? literatureList(db, userId, { project_id: d.project_id, all: true }).items.sort((a, b) => apa(a).localeCompare(apa(b))) : [];
   const author = db.prepare('SELECT full_name FROM professional_profiles WHERE user_id = ?').get(userId)?.full_name || '';
   const content = [heading(d.title, 1, 'center'), ...(author ? [para(author, { align: 'center' })] : []),
     para([v.kind_label, v.project && `Project: ${v.project.title}`, d.target && `Prepared for: ${d.target}`].filter(Boolean).join('   ·   '), { align: 'center' })];
@@ -54,7 +54,7 @@ export async function exportDocument(db, userId, id, format, opts) {
 
 /** Literature review matrix (Word or spreadsheet). */
 export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx' } = {}, opts = {}) {
-  const items = literatureList(db, userId, { project_id: projectId }).items;
+  const items = literatureList(db, userId, { project_id: projectId, all: true }).items;
   const project = projectId ? owned(db, userId, 'research_projects', projectId, 'Research project') : null;
   const title = `Literature Review Matrix${project ? ` — ${project.title}` : ''}`;
   if (format === 'xlsx') {

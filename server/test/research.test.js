@@ -286,3 +286,28 @@ test('moodboards: one per place of work; notes, stored pictures and links; searc
   assert.equal((await call('GET', `/moodboards/${pb.board.id}`)).body.items.length, 1);
   assert.equal((await call('GET', '/moodboards/for?type=courses&id=99999')).status, 404);
 });
+
+test('scale: the board builds only the newest cards per stage, the Projects tab pages, and exports keep every reference', async () => {
+  const ids = [];
+  for (let i = 0; i < 30; i++) ids.push((await call('POST', '/records/research_projects', { title: `Scale board project ${i}`, stage: 'idea', tags: i % 2 ? 'odd-tag' : 'even-tag' })).body.id);
+  const o = (await call('GET', '/research/overview')).body;
+  assert.ok(o.stage_counts.idea >= 30, 'stage totals come from the database');
+  assert.equal(o.projects.filter((p) => p.stage === 'idea').length, o.board_per_stage, 'board builds only the newest cards of a stage');
+  assert.equal(o.total_projects, Object.values(o.stage_counts).reduce((a, b) => a + b, 0));
+  const p1 = (await call('GET', '/research/projects?stage=idea&limit=10')).body;
+  assert.equal(p1.items.length, 10); assert.ok(p1.total >= 30);
+  const p2 = (await call('GET', `/research/projects?stage=idea&limit=10&offset=10`)).body;
+  assert.ok(!p2.items.some((p) => p1.items.some((x) => x.id === p.id)), 'pages do not overlap');
+  const odd = (await call('GET', '/research/projects?q=odd-tag&limit=200')).body;
+  assert.equal(odd.total, 15); assert.ok(odd.items.every((p) => p.tags === 'odd-tag'));
+  // Over 1,000 references: the screen list is capped with a total, the APA list (export) has them all.
+  const insert = db.prepare("INSERT INTO literature (user_id, title, year) VALUES ((SELECT id FROM users LIMIT 1), ?, '2001')");
+  for (let i = 0; i < 1100; i++) insert.run(`Bulk reference number ${i}`);
+  const lit = (await call('GET', '/research/literature?all=1')).body;
+  assert.equal(lit.items.length, 1000, 'the screen list stays capped even if asked for all');
+  assert.ok(lit.total >= 1100);
+  const apaList = await fetch(base + '/research/literature/citations?format=apa', { headers: { 'X-Synchronia': '1', Cookie: cookie } }).then((r) => r.text());
+  assert.ok(apaList.includes('Bulk reference number 0') && apaList.includes('Bulk reference number 1099'), 'export includes every reference');
+  // Duplicate check still finds an equal title with different punctuation and case.
+  assert.equal((await call('POST', '/research/literature/duplicates', { title: 'bulk REFERENCE number 77!', year: '2001' })).body.length, 1);
+});

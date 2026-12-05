@@ -11,6 +11,7 @@ export function researchRouter(db, { pdfRenderer } = {}) {
   r.get('/settings', (req, res) => res.json(s.getSettings(db, u(req))));
   r.put('/settings/stages', (req, res) => res.json(s.saveStages(db, u(req), req.body?.stages ?? null)));
 
+  r.get('/projects', (req, res) => res.json(s.projectPage(db, u(req), req.query)));
   r.get('/projects/:id', (req, res) => res.json(s.projectWorkspace(db, u(req), req.params.id)));
   r.post('/projects/:id/milestones/template', (req, res) => res.status(201).json(s.addTemplateMilestones(db, u(req), req.params.id, req.body?.stages)));
   r.get('/projects/:id/suggestions', (req, res) => res.json(s.suggestions(db, u(req), req.params.id)));
@@ -22,7 +23,7 @@ export function researchRouter(db, { pdfRenderer } = {}) {
 
   r.post('/ideas/:activity/develop', (req, res) => res.status(201).json(s.developIdea(db, u(req), req.params.activity)));
 
-  r.get('/literature', (req, res) => res.json(s.literatureList(db, u(req), req.query)));
+  r.get('/literature', (req, res) => res.json(s.literatureList(db, u(req), { ...req.query, all: false })));
   r.post('/literature', (req, res) => res.status(201).json(s.addLiterature(db, u(req), req.body || {})));
   r.post('/literature/duplicates', (req, res) => res.json(s.findDuplicates(db, u(req), req.body || {})));
   r.get('/literature/citations', (req, res) => {

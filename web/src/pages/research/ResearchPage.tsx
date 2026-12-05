@@ -33,7 +33,7 @@ export function ResearchPage() {
       {!o ? <div className="skeleton" style={{ height: 240 }} /> : (
         <>
           {tab === 'overview' && <Dashboard o={o} />}
-          {tab === 'projects' && <Projects o={o} archived={archived} setArchived={(a) => setParams(a ? { tab: 'projects', archived: '1' } : { tab: 'projects' })} />}
+          {tab === 'projects' && <Projects o={o} archived={archived} setArchived={(a) => { const n = new URLSearchParams(params); n.set('tab', 'projects'); if (a) n.set('archived', '1'); else n.delete('archived'); setParams(n); }} />}
           {tab === 'literature' && <Literature />}
           {tab === 'instruments' && <Instruments />}
           {tab === 'manuscripts' && <Manuscripts o={o} />}
@@ -92,16 +92,15 @@ function ProjectCardView({ p }: { p: ProjectCard }) {
 function Dashboard({ o }: { o: Overview }) {
   const { toast } = useApp();
   const navigate = useNavigate();
-  const inDev = o.projects.filter((p) => ['idea', 'question'].includes(p.stage));
-  const active = o.projects.filter((p) => !['idea', 'question', 'completed', 'discontinued'].includes(p.stage));
+  const active = o.groups.active; const inDev = o.groups.in_development;
   async function develop(id: number) {
     try { const p = await api.post<{ id: number }>(`/research/ideas/${id}/develop`); dataChanged(); navigate(`/research/projects/${p.id}`); } catch (e) { toast((e as Error).message, 'error'); }
   }
   return (
     <div className="stack" style={{ gap: 'var(--s-5)' }}>
       <div className="stat-row">
-        <div className="stat"><div className={`v ${active.length ? '' : 'zero'}`}>{active.length}</div><div className="k">Active projects</div></div>
-        <div className="stat"><div className={`v ${inDev.length ? '' : 'zero'}`}>{inDev.length}</div><div className="k">In development</div></div>
+        <div className="stat"><div className={`v ${active ? '' : 'zero'}`}>{active.toLocaleString()}</div><div className="k">Active projects</div></div>
+        <div className="stat"><div className={`v ${inDev ? '' : 'zero'}`}>{inDev.toLocaleString()}</div><div className="k">In development</div></div>
         <div className="stat"><div className={`v ${o.counts.publications ? '' : 'zero'}`}>{o.counts.publications}</div><div className="k">Publications</div></div>
         <div className="stat"><div className={`v ${o.counts.presentations ? '' : 'zero'}`}>{o.counts.presentations}</div><div className="k">Presentations</div></div>
       </div>
@@ -132,12 +131,16 @@ function Dashboard({ o }: { o: Overview }) {
       </div>
       <section>
         <h2 className="res-h">Projects by stage</h2>
-        {o.projects.length === 0 ? <div className="empty"><strong>No research projects yet.</strong>Capture an idea above; it becomes a project you can develop step by step.</div> : (
+        {o.total_projects === 0 ? <div className="empty"><strong>No research projects yet.</strong>Capture an idea above; it becomes a project you can develop step by step.</div> : (
           <div className="res-board">
-            {o.stages.filter((s) => o.projects.some((p) => p.stage === s.key)).map((s) => (
-              <div key={s.key} className="res-col"><div className="res-col-head"><span>{s.label}</span><span className="num">{o.projects.filter((p) => p.stage === s.key).length}</span></div>
-                {o.projects.filter((p) => p.stage === s.key).map((p) => <ProjectCardView key={p.id} p={p} />)}</div>
-            ))}
+            {o.stages.filter((s) => o.stage_counts[s.key]).map((s) => {
+              const n = o.stage_counts[s.key]; const cards = o.projects.filter((p) => p.stage === s.key);
+              return (
+                <div key={s.key} className="res-col"><div className="res-col-head"><span>{s.label}</span><span className="num">{n.toLocaleString()}</span></div>
+                  {cards.map((p) => <ProjectCardView key={p.id} p={p} />)}
+                  {n > cards.length && <Link className="link res-more" to={`/research?tab=projects&stage=${encodeURIComponent(s.key)}`}>See all {n.toLocaleString()} in {s.label}</Link>}</div>
+              );
+            })}
           </div>
         )}
       </section>
@@ -166,19 +169,37 @@ function Dashboard({ o }: { o: Overview }) {
   );
 }
 
+type ProjectPage = { items: ProjectCard[]; total: number; offset: number; limit: number };
+
+/** All projects, a page at a time: filter by stage, search by words, and load more as needed (fast at any library size). */
 function Projects({ o, archived, setArchived }: { o: Overview; archived: boolean; setArchived: (a: boolean) => void }) {
-  const [stage, setStage] = useState('');
-  const shown = o.projects.filter((p) => !stage || p.stage === stage);
+  const [params, setParams] = useSearchParams();
+  const stage = params.get('stage') || '';
+  const setStage = (v: string) => { const n = new URLSearchParams(params); if (v) n.set('stage', v); else n.delete('stage'); setParams(n, { replace: true }); };
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState<ProjectPage | null>(null);
+  const [busy, setBusy] = useState(false);
+  const qs = (offset: number) => new URLSearchParams({ ...(stage ? { stage } : {}), ...(q.trim() ? { q: q.trim() } : {}), ...(archived ? { archived: '1' } : {}), offset: String(offset), limit: '60' });
+  const load = useCallback(() => { api.get<ProjectPage>(`/research/projects?${qs(0)}`).then(setPage).catch(() => {}); }, [stage, q, archived]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = window.setTimeout(load, q ? 200 : 0); const off = onDataChanged(load); return () => { window.clearTimeout(t); off(); }; }, [load, q]);
+  async function more() {
+    if (!page) return; setBusy(true);
+    try { const next = await api.get<ProjectPage>(`/research/projects?${qs(page.items.length)}`); setPage({ ...next, items: [...page.items, ...next.items.filter((p) => !page.items.some((x) => x.id === p.id))] }); } finally { setBusy(false); }
+  }
   return (
     <div className="stack">
       <div className="row wrap">
         <select className="select" style={{ width: 'auto' }} value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Stage">
           <option value="">All stages</option>{[...o.stages, { key: 'discontinued', label: 'Discontinued' }].map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
-        <div className="seg" role="group" aria-label="Archived projects"><button aria-pressed={!archived} onClick={() => setArchived(false)}>Current</button><button aria-pressed={archived} onClick={() => setArchived(true)}>Archived ({o.counts.archived})</button></div>
+        <input className="input" style={{ width: 'min(300px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, areas, tags" aria-label="Search projects" />
+        <div className="seg" role="group" aria-label="Archived projects"><button aria-pressed={!archived} onClick={() => setArchived(false)}>Current</button><button aria-pressed={archived} onClick={() => setArchived(true)}>Archived ({o.counts.archived.toLocaleString()})</button></div>
+        {page && <span className="faint" style={{ fontSize: 13 }}>Showing {page.items.length.toLocaleString()} of {page.total.toLocaleString()}</span>}
       </div>
-      {shown.length === 0 ? <div className="empty">{archived ? 'No archived projects. Archiving keeps a project and its records but takes it off the dashboard.' : 'No projects match.'}</div>
-        : <div className="res-grid">{shown.map((p) => <ProjectCardView key={p.id} p={p} />)}</div>}
+      {!page ? <div className="skeleton" style={{ height: 160 }} />
+        : page.items.length === 0 ? <div className="empty">{archived ? 'No archived projects. Archiving keeps a project and its records but takes it off the dashboard.' : 'No projects match.'}</div>
+        : <div className="res-grid">{page.items.map((p) => <ProjectCardView key={p.id} p={p} />)}</div>}
+      {page && page.items.length < page.total && <div className="row" style={{ justifyContent: 'center' }}><button className="btn" disabled={busy} onClick={more}>{busy ? 'Loading…' : `Show ${Math.min(60, page.total - page.items.length)} more`}</button></div>}
     </div>
   );
 }
@@ -187,8 +208,8 @@ function Literature() {
   const { openNew, openRecord, toast } = useApp();
   const [q, setQ] = useState('');
   const [theme, setTheme] = useState('');
-  const [d, setD] = useState<{ items: any[]; themes: string[] } | null>(null);
-  const load = useCallback(() => { api.get<{ items: any[]; themes: string[] }>(`/research/literature?${new URLSearchParams({ ...(q ? { q } : {}), ...(theme ? { theme } : {}) })}`).then(setD).catch(() => {}); }, [q, theme]);
+  const [d, setD] = useState<{ items: any[]; themes: string[]; total?: number } | null>(null);
+  const load = useCallback(() => { api.get<{ items: any[]; themes: string[]; total?: number }>(`/research/literature?${new URLSearchParams({ ...(q ? { q } : {}), ...(theme ? { theme } : {}) })}`).then(setD).catch(() => {}); }, [q, theme]);
   useEffect(() => { const t = window.setTimeout(load, 200); const off = onDataChanged(load); return () => { window.clearTimeout(t); off(); }; }, [load]);
   return (
     <div className="stack">
@@ -202,6 +223,7 @@ function Literature() {
         {['apa', 'ris', 'bibtex'].map((f) => <a key={f} className="btn btn-sm" href={`/api/research/literature/citations?format=${f}`} download><Icon name="download" />{f === 'apa' ? 'APA list' : f.toUpperCase()}</a>)}
       </div>
       <p className="faint" style={{ margin: 0, fontSize: 13 }}>The documents themselves stay in Google Drive or your library: open a reference and use its Evidence tab to link the PDF. Adding a reference that is already here (same DOI or title) links the existing one instead of duplicating it.</p>
+      {d && (d.total ?? 0) > d.items.length && <p className="faint" style={{ margin: 0, fontSize: 13 }}>Showing the newest {d.items.length.toLocaleString()} of {(d.total ?? 0).toLocaleString()} references. Search or choose a theme to find the rest; the exports above include every reference.</p>}
       {!d ? <div className="skeleton" style={{ height: 160 }} /> : d.items.length === 0 ? <div className="empty">No references yet.</div> : (
         <div className="table-wrap"><table className="table res-matrix">
           <thead><tr><th style={{ width: '26%' }}>Reference</th><th>Objectives</th><th>Methodology</th><th>Major findings</th><th>Limitations</th><th>Relevance</th></tr></thead>
