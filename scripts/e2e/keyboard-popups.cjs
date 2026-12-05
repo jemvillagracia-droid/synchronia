@@ -67,7 +67,7 @@ const ok = (name, cond, extra = '') => { results.push({ name, ok: !!cond }); con
   }
 
   // 2. Gestalt Insight
-  await w.locator('.topbar').getByRole('button', { name: /capture/i }).first().click(); await w.waitForSelector('.overlay');
+  await w.locator('.topbar').getByRole('button', { name: /gestalt insight/i }).first().click(); await w.waitForSelector('.overlay');
   await exercise('Gestalt Insight', w.locator('.overlay textarea').first());
   await w.locator('.overlay textarea').first().click(); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(800);
   ok('Gestalt Insight: Ctrl+Enter captures', (await open()) === 0 || (await w.locator('.toast').allInnerTexts()).some((t) => /captur|saved|added/i.test(t)));
