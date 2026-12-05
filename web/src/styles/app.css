@@ -2202,3 +2202,14 @@ html[data-theme] .nexus-page { --nx-frame: var(--accent-2); }
 .mb-removed .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
 .mb-removed .t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .mb-removed .t small { font-size: 11.5px; }
+/* Keyboard shortcuts dialog and the G (go to) hint */
+.sc-modal { width: min(980px, calc(100vw - 32px)); }
+.sc-grid { columns: 2 420px; column-gap: var(--s-5); }
+.sc-group { break-inside: avoid; margin-bottom: var(--s-4); }
+.sc-group h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-family: var(--font-cond); font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--text); }
+.sc-lv { display: inline-grid; place-items: center; width: 20px; height: 20px; font-size: 11px; background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
+.sc-group p { margin: 0 0 6px; font-size: 12.5px; }
+.sc-group dl { margin: 0; display: flex; flex-direction: column; }
+.sc-group dl > div { display: grid; grid-template-columns: minmax(150px, 44%) 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.sc-group dt { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .sc-group dd { margin: 0; font-size: 13px; color: var(--text-2); }
+.go-hint { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 2600; max-width: calc(100vw - 32px); padding: 8px 14px; background: var(--bg-1); border: 1px solid var(--accent); box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 13px; font-family: var(--font-cond); letter-spacing: .04em; }

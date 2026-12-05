@@ -99,6 +99,33 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await key('Escape'); await w.waitForTimeout(700);
   ok('F enters full screen, Esc leaves it', tf && await w.evaluate(() => !document.fullscreenElement));
 
+  // Navigation keys, simple to complex
+  await go('/'); await w.waitForTimeout(500); await w.locator('main').click({ position: { x: 5, y: 5 } }).catch(() => {});
+  await key('F1'); ok('F1 opens Keyboard shortcuts', await overlay() === 'Keyboard shortcuts');
+  await w.keyboard.type('column');
+  const found = await w.locator('.overlay').innerText();
+  ok('The shortcut list can be searched', found.includes('Add a link, picture, column') && !found.includes('Bold, italic'));
+  await key('Escape'); ok('Esc closes it', await overlay() === null);
+  await key('G'); ok('G shows where it can go', await w.locator('.go-hint').count() === 1);
+  await key('R'); await w.waitForTimeout(400); ok('G then R opens Research Development', new URL(w.url()).pathname === '/research');
+  await key('G'); await key('M'); await w.waitForTimeout(400); ok('G then M opens the Idea Moodboard', new URL(w.url()).pathname === '/moodboard');
+  await key('Left', ['alt']); await w.waitForTimeout(400); ok('Alt+Left goes back', new URL(w.url()).pathname === '/research');
+  await key('Right', ['alt']); await w.waitForTimeout(400); ok('Alt+Right goes forward', new URL(w.url()).pathname === '/moodboard');
+  await key('2', ['alt']); await w.waitForTimeout(400); ok('Alt+2 opens sidebar entry 02 (System Timer)', new URL(w.url()).pathname === '/timer');
+  await w.waitForSelector('.tmr-digits'); await w.locator('.tmr-cap').click(); await key('Space');
+  await key('G'); await key('R'); await w.waitForTimeout(400); await key('G'); await key('T'); await w.waitForSelector('.tmr-digits');
+  ok('G then R does not reset a running timer on the way', await w.locator('.tmr-status b').innerText() === 'INTERNAL', await w.locator('.tmr-status b').innerText());
+  await key('Space'); await key('R');
+  const wasCollapsed = await w.evaluate(() => document.querySelector('.shell')?.classList.contains('is-collapsed'));
+  await key('\\', ['control']); await w.waitForTimeout(500);
+  const nowCollapsed = await w.evaluate(() => document.querySelector('.shell')?.classList.contains('is-collapsed'));
+  await key('\\', ['control']); await w.waitForTimeout(500);
+  ok('Ctrl+\\ hides and shows the sidebar', wasCollapsed !== nowCollapsed && await w.evaluate(() => document.querySelector('.shell')?.classList.contains('is-collapsed')) === wasCollapsed);
+  await key('.', ['control']); ok('Ctrl+. opens the context panel', await overlay() === 'Context');
+  await w.getByRole('button', { name: 'All keyboard shortcuts' }).click(); await w.waitForTimeout(300);
+  ok('The context panel links to every shortcut', await overlay() === 'Keyboard shortcuts');
+  await key('Escape');
+
   // Moodboard keys
   const bd = (await api('GET', '/moodboards/for?type=general')).body;
   const it = (await api('POST', `/moodboards/${bd.board.id}/items`, { kind: 'note', text: 'Key card', x: 100, y: 100, w: 240, h: 170 })).body;

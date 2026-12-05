@@ -14,6 +14,7 @@ import { initials, relTime, dueLabel } from '../lib/format';
 import type { Notification, RecordRow } from '../lib/types';
 import { Overlay } from './Overlay';
 import { StatusBar } from './StatusBar';
+import { ShortcutsDialog } from './ShortcutsDialog';
 
 function useClickAway(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -148,7 +149,7 @@ function ProfileMenu() {
   );
 }
 
-function ContextPanel({ onClose }: { onClose: () => void }) {
+function ContextPanel({ onClose, onShortcuts }: { onClose: () => void; onShortcuts: () => void }) {
   const { openRecord } = useApp();
   const [tasks, setTasks] = useState<RecordRow[] | null>(null);
   const [changes, setChanges] = useState<{ id: number; entity_type: string; entity_id: number; action: string; summary: string; at: string }[] | null>(null);
@@ -206,19 +207,10 @@ function ContextPanel({ onClose }: { onClose: () => void }) {
         <dl className="dl" style={{ gridTemplateColumns: '112px 1fr', fontSize: 13 }}>
           <dt><span className="kbd">/</span> <span className="kbd">Ctrl K</span></dt><dd>Global search</dd>
           <dt><span className="kbd">C</span></dt><dd>Quick Capture</dd>
-          <dt><span className="kbd">?</span></dt><dd>This panel</dd>
-          <dt><span className="kbd">Esc</span></dt><dd>Close dialog</dd>
-          <dt><span className="kbd">Ctrl Enter</span></dt><dd>Save the open dialog</dd>
-          <dt><span className="kbd">Ctrl S</span></dt><dd>Save the syllabus now</dd>
-          <dt><span className="kbd">Ctrl C X V</span></dt><dd>Copy, cut, paste (text and pictures)</dd>
-          <dt><span className="kbd">Ctrl A</span></dt><dd>Select all</dd>
-          <dt><span className="kbd">Ctrl Z Y</span></dt><dd>Undo, redo</dd>
-          <dt><span className="kbd">Ctrl B I U</span></dt><dd>Bold, italic, underline</dd>
-          <dt><span className="kbd">Ctrl + − 0</span></dt><dd>Zoom in, out, reset</dd>
-          <dt><span className="kbd">F11</span></dt><dd>Full screen window</dd>
-          <dt><span className="kbd">Space F R</span></dt><dd>System Timer: start/pause, full screen, reset</dd>
-          <dt><span className="kbd">Arrows Del</span></dt><dd>Moodboard: move, remove a card</dd>
+          <dt><span className="kbd">G</span> then a letter</dt><dd>Go to a page</dd>
+          <dt><span className="kbd">?</span> <span className="kbd">F1</span></dt><dd>Every shortcut</dd>
         </dl>
+        <button className="btn btn-sm mt-2" onClick={onShortcuts}>All keyboard shortcuts</button>
       </section>
     </aside>
   );
@@ -228,6 +220,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const { prefs, updatePrefs, openCapture, openSearch } = useApp();
   const [mobileNav, setMobileNav] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [goPending, setGoPending] = useState(false);
+  const goAt = useRef(0);
   const location = useLocation();
   const collapsed = !!prefs?.sidebar_collapsed;
 
@@ -267,19 +262,40 @@ export function Shell({ children }: { children: ReactNode }) {
   useEffect(() => { if (prefs) setNotificationPrefs({ desktop: prefs.notify_desktop !== false, sound: prefs.notify_sound !== false, alarm: prefs.alarm_style || 'battle', volume: prefs.alarm_volume ?? 70 }); }, [prefs?.notify_desktop, prefs?.notify_sound, prefs?.alarm_style, prefs?.alarm_volume]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prefs) applyTheme(prefs.theme); }, [prefs?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Keyboard, simple to complex (the full list is in the Keyboard shortcuts dialog: ? or F1).
   useEffect(() => {
+    const GO: Record<string, string> = { n: '/', c: '/calendar', t: '/timer', m: '/moodboard', a: '/academic', r: '/research', p: '/portfolio', k: '/credentials', v: '/cv', i: '/intelligence', l: '/knowledge', s: '/settings' };
+    const items = NAV.flatMap((g) => g.items).filter((i) => !i.action);
+    const consume = (e: KeyboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); };
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName);
-      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); openSearch(); return; }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.overlay')) return;
+      const ctrl = e.metaKey || e.ctrlKey;
+      const overlay = !!document.querySelector('.overlay');
+      if ((e.key === 'k' || e.key === 'K') && ctrl) { e.preventDefault(); openSearch(); return; }
+      if (e.key === 'F1') { consume(e); setHelpOpen(true); return; }
+      if (overlay) return;
+      if (ctrl && !e.altKey && e.key === '\\') { consume(e); updatePrefs({ sidebar_collapsed: !collapsed }).catch(() => {}); return; }
+      if (ctrl && !e.altKey && e.key === '.') { consume(e); setContextOpen((o) => !o); return; }
+      if (e.altKey && !ctrl && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing) { consume(e); navigateTo(e.key === 'ArrowLeft' ? -1 : 1); return; }
+      if (e.altKey && !ctrl && /^Digit[0-9]$/.test(e.code)) { const it = items.find((x) => navCode[x.id] === `0${e.code.slice(5)}`); if (it) { consume(e); navigateTo(it.to); } return; }
+      if (typing || ctrl || e.altKey) return;
+      // G, then a letter: go to a page.
+      if (goAt.current && Date.now() - goAt.current < 1500) {
+        goAt.current = 0; setGoPending(false);
+        const to = GO[e.key.toLowerCase()];
+        if (to) { consume(e); navigateTo(to); return; }
+        if (e.key === 'Escape') { consume(e); return; }
+      }
+      if (e.key === 'g' || e.key === 'G') { consume(e); goAt.current = Date.now(); setGoPending(true); window.setTimeout(() => { if (goAt.current && Date.now() - goAt.current >= 1450) { goAt.current = 0; setGoPending(false); } }, 1500); return; }
       if (e.key === '/') { e.preventDefault(); openSearch(); }
       if (e.key === 'c' || e.key === 'C') { e.preventDefault(); openCapture(); }
-      if (e.key === '?') { e.preventDefault(); setContextOpen(true); }
+      if (e.key === '?') { e.preventDefault(); setHelpOpen(true); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [openCapture, openSearch]);
+    // Capture phase: these run before any page's own keys, so G then R goes to Research instead of resetting the timer.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [openCapture, openSearch, collapsed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The context panel opens as a centred pop-up so pages keep the full window.
   const toggleContext = () => setContextOpen((o) => !o);
@@ -307,9 +323,11 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="main" id="main" tabIndex={-1} data-area-change={sameArea ? undefined : 'true'}><div key={section} className="route-sweep" aria-hidden />{children}</main>
       <StatusBar />
       <TimerAlerts />
+      {goPending && <div className="go-hint" role="status">Go to… <span className="faint">N Nexus · C Calendar · T Timer · M Moodboard · A Academic · R Research · P Portfolio · K Credentials · V CV · I Reports · L Knowledge · S Settings</span></div>}
+      {helpOpen && <ShortcutsDialog onClose={() => setHelpOpen(false)} />}
       {contextOpen && (
         <Overlay onClose={() => setContextOpen(false)} label="Context">
-          <div className="context-pop"><ContextPanel onClose={() => setContextOpen(false)} /></div>
+          <div className="context-pop"><ContextPanel onClose={() => setContextOpen(false)} onShortcuts={() => { setContextOpen(false); setHelpOpen(true); }} /></div>
         </Overlay>
       )}
     </div>
