@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, dataChanged } from '../lib/api';
 import { relTime } from '../lib/format';
@@ -9,17 +10,28 @@ import { Icon } from '../components/Icon';
 import { askText } from '../components/AskText';
 import { Overlay } from '../components/Overlay';
 
-type Kind = 'note' | 'image' | 'link' | 'heading' | 'todo' | 'column' | 'board' | 'swatch' | 'line' | 'sketch';
+type Kind = 'note' | 'image' | 'link' | 'heading' | 'todo' | 'column' | 'board' | 'swatch' | 'line' | 'sketch' | 'table' | 'comment';
 interface Todo { t: string; done: boolean }
 interface Stroke { d: string; c: string; w: number }
-interface Data { items?: Todo[]; dx?: number; dy?: number; arrow?: boolean; paths?: Stroke[]; vw?: number; vh?: number; board_id?: number | null }
+interface Data {
+  items?: Todo[]; hideDone?: boolean;
+  dx?: number; dy?: number; arrow?: boolean; start?: boolean; dash?: 'dash' | 'dot'; width?: number; bend?: number; from?: number; to?: number; from_ref?: string; to_ref?: string;
+  paths?: Stroke[]; vw?: number; vh?: number; board_id?: number | null;
+  rows?: string[][]; head?: boolean; caption?: boolean; resolved?: boolean;
+}
 interface Item { id: number; kind: Kind; x: number; y: number; w: number; h: number; z: number; color: string | null; text: string | null; image_src: string | null; url: string | null; parent_id: number | null; data: Data }
 interface Board { id: number; title: string; context_type: string; context_id: number | null; items?: number; updated_at: string }
 type CardData = Omit<Item, 'id' | 'z' | 'parent_id'> & { ref?: string; parent_ref?: string };
 type Box = { x: number; y: number; w: number; h: number };
 
-const COLORS = ['violet', 'yellow', 'pink', 'green', 'blue', 'orange', 'grey'];
-const LINE_HEX: Record<string, string> = { violet: '#a56eff', yellow: '#f3c623', pink: '#e0559b', green: '#3ec98d', blue: '#3d7fe6', orange: '#ff7a1a', grey: '#8d8d99' };
+const COLORS = ['violet', 'yellow', 'pink', 'green', 'blue', 'teal', 'orange', 'red', 'brown', 'grey', 'white'];
+const LINE_HEX: Record<string, string> = { violet: '#a56eff', yellow: '#f3c623', pink: '#e0559b', green: '#3ec98d', blue: '#3d7fe6', teal: '#2bb7b3', orange: '#ff7a1a', red: '#ff4d5e', brown: '#b07a52', grey: '#8d8d99', white: '#f2f2f5' };
+const isHex = (c?: string | null) => !!c && /^#[0-9a-f]{6}$/i.test(c);
+/** The colour a card's name stands for, as a code (for lines, heading text and the custom colour picker). */
+const hexOf = (c?: string | null) => (isHex(c) ? c! : LINE_HEX[c || ''] || '');
+/** Cards that take a colour, and how: a background tint, or the colour of the text or the line. */
+const TINTABLE: Kind[] = ['note', 'column', 'line', 'heading', 'todo', 'table', 'comment'];
+const LINE_WIDTHS = [1.5, 2.5, 4, 7];
 const PENS = ['#e8e8ee', '#a56eff', '#f3c623', '#e0559b', '#3ec98d', '#3d7fe6', '#ff4d5e'];
 const CONTEXT: Record<string, string> = { general: 'General', custom: 'Infinite board', research_projects: 'Research project', courses: 'Course', syllabi: 'Syllabus' };
 const FREE = ['general', 'custom'];
@@ -36,16 +48,19 @@ const TOOLS = [
   { id: 'text', label: 'Text', key: 'T', icon: 'text', tip: 'Plain text, no background' },
   { id: 'heading', label: 'Heading', key: 'H', icon: 'heading', tip: 'A large title to label part of the board' },
   { id: 'todo', label: 'To-do', key: 'K', icon: 'todo', tip: 'A checklist' },
+  { id: 'table', label: 'Table', key: 'E', icon: 'table', tip: 'A grid of rows and columns; Tab moves between cells' },
   { id: 'link', label: 'Link', key: 'L', icon: 'link', tip: 'A web address' },
   { id: 'picture', label: 'Picture', key: 'P', icon: 'image', tip: 'Upload pictures (or paste and drop them)' },
+  { id: 'figure', label: 'Figure', key: 'I', icon: 'figure', tip: 'A picture with a title underneath, like an encyclopedia picture' },
+  { id: 'comment', label: 'Comment', key: 'M', icon: 'comment', tip: 'A comment to mark something to check or change' },
   { id: 'column', label: 'Column', key: 'U', icon: 'column', tip: 'Holds cards in a tidy stack; drag cards in and out' },
   { id: 'board', label: 'Board', key: 'B', icon: 'boards', tip: 'A card that opens another board' },
   { id: 'swatch', label: 'Colour', key: 'W', icon: 'swatch', tip: 'A colour swatch for a palette' },
-  { id: 'line', label: 'Line', key: 'A', icon: 'arrow', tip: 'A line or arrow; drag its ends' },
+  { id: 'line', label: 'Line', key: 'A', icon: 'arrow', tip: 'A line or arrow; drag its ends onto cards to join them' },
   { id: 'sketch', label: 'Sketch', key: 'D', icon: 'pen', tip: 'Draw by hand' },
 ] as const;
 type ToolId = typeof TOOLS[number]['id'];
-const PRESETS: Record<Exclude<ToolId, 'picture' | 'link'>, Partial<Item> & { kind: Kind }> = {
+const PRESETS: Record<Exclude<ToolId, 'picture' | 'link' | 'figure'>, Partial<Item> & { kind: Kind }> = {
   note: { kind: 'note', text: '', color: 'violet', w: 240, h: 160 },
   text: { kind: 'note', text: '', color: 'clear', w: 320, h: 90 },
   heading: { kind: 'heading', text: '', w: 420, h: 64 },
@@ -55,7 +70,10 @@ const PRESETS: Record<Exclude<ToolId, 'picture' | 'link'>, Partial<Item> & { kin
   swatch: { kind: 'swatch', color: '#8a3ffc', text: '', w: 140, h: 160 },
   line: { kind: 'line', w: 220, h: 20, data: { dx: 220, dy: 0, arrow: true } },
   sketch: { kind: 'sketch', w: 320, h: 240, data: { paths: [], vw: 320, vh: 240 } },
+  table: { kind: 'table', text: '', w: 420, h: 170, data: { rows: [['', '', ''], ['', '', ''], ['', '', '']], head: true } },
+  comment: { kind: 'comment', text: '', color: 'yellow', w: 240, h: 120 },
 };
+const CAPTION_H = 54;
 
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const norm = (it: Omit<Item, 'data'> & { data: unknown }): Item => {
@@ -151,28 +169,270 @@ export function MoodboardList() {
 
 type Menu = { cx: number; cy: number; at: { x: number; y: number }; card: number | null };
 type SaveState = 'saved' | 'saving' | 'error';
-type Drag = { mode: 'pan' | 'move' | 'size' | 'start' | 'end'; id?: number; sx: number; sy: number; ox: number; oy: number; ow?: number; oh?: number; ex?: number; ey?: number; origins?: Map<number, { x: number; y: number }>; moved?: boolean };
+type Drag = { mode: 'pan' | 'move' | 'size' | 'start' | 'end' | 'bend' | 'connect'; id?: number; sx: number; sy: number; ox: number; oy: number; ow?: number; oh?: number; ex?: number; ey?: number; origins?: Map<number, { x: number; y: number }>; moved?: boolean };
 
-/** Where each card is drawn: free cards where they were put, cards in a column stacked inside it. */
+/** How a line is drawn: its two ends (on the edge of the cards it joins, when joined), the bend's control point,
+ *  and the middle of the curve (where the bend handle sits). */
+export interface LineGeo { x1: number; y1: number; x2: number; y2: number; cx: number; cy: number; mx: number; my: number; nx: number; ny: number }
+const centre = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
+/** Where a line from the middle of a card toward a point leaves the card (a few pixels out, so the arrow head shows). */
+function edgePoint(b: Box, to: { x: number; y: number }) {
+  const c = centre(b); const dx = to.x - c.x; const dy = to.y - c.y;
+  if (!dx && !dy) return c;
+  const t = Math.min(dx ? (b.w / 2 + 5) / Math.abs(dx) : Infinity, dy ? (b.h / 2 + 5) / Math.abs(dy) : Infinity);
+  return t >= 1 ? c : { x: c.x + dx * t, y: c.y + dy * t };
+}
+function lineGeo(it: Item, pos: Map<number, Box>): LineGeo {
+  const d = it.data;
+  const a0 = { x: it.x, y: it.y }; const b0 = { x: it.x + (d.dx ?? 200), y: it.y + (d.dy ?? 0) };
+  const fa = d.from != null ? pos.get(d.from) : undefined; const fb = d.to != null ? pos.get(d.to) : undefined;
+  const ca = fa ? centre(fa) : a0; const cb = fb ? centre(fb) : b0;
+  const a = fa ? edgePoint(fa, cb) : a0; const b = fb ? edgePoint(fb, ca) : b0;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) || 1; const nx = -(b.y - a.y) / len; const ny = (b.x - a.x) / len;
+  const bend = d.bend || 0; const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const mx = m.x + nx * bend; const my = m.y + ny * bend;
+  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y, cx: 2 * mx - m.x, cy: 2 * my - m.y, mx, my, nx, ny };
+}
+
+/** Where each card is drawn: free cards where they were put, cards in a column stacked inside it, lines between
+ *  the cards they join. */
 function layout(items: Item[], loose: Set<number>) {
   const pos = new Map<number, Box>();
+  const lines = new Map<number, LineGeo>();
   const kids = new Map<number, Item[]>();
   const ids = new Set(items.map((x) => x.id));
   const inside = (it: Item) => it.parent_id != null && !loose.has(it.id) && ids.has(it.parent_id);
   for (const it of items) if (inside(it)) { const l = kids.get(it.parent_id!) || []; l.push(it); kids.set(it.parent_id!, l); }
   for (const it of items) {
-    if (inside(it)) continue;
-    if (it.kind === 'line') { const d = it.data; const dx = d.dx ?? 200; const dy = d.dy ?? 0; pos.set(it.id, { x: Math.min(it.x, it.x + dx), y: Math.min(it.y, it.y + dy), w: Math.abs(dx), h: Math.abs(dy) }); continue; }
+    if (inside(it) || it.kind === 'line') continue;
     if (it.kind !== 'column') { pos.set(it.id, { x: it.x, y: it.y, w: it.w, h: it.h }); continue; }
     let y = it.y + COL_HEAD;
     for (const k of (kids.get(it.id) || []).sort((a, b) => a.y - b.y || a.id - b.id)) { pos.set(k.id, { x: it.x + COL_PAD, y, w: it.w - COL_PAD * 2, h: k.h }); y += k.h + COL_GAP; }
     pos.set(it.id, { x: it.x, y: it.y, w: it.w, h: Math.max(it.h, y - it.y + COL_PAD + 34) });
   }
-  return { pos, kids };
+  for (const it of items) {
+    if (it.kind !== 'line') continue;
+    const g = lineGeo(it, pos); lines.set(it.id, g);
+    const xs = [g.x1, g.x2, g.mx]; const ys = [g.y1, g.y2, g.my];
+    const x = Math.min(...xs); const y = Math.min(...ys);
+    pos.set(it.id, { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y });
+  }
+  return { pos, kids, lines };
 }
 
+/** Things a card needs from its board, read when the person acts (so cards can skip re-drawing while others move). */
+interface CardCtx {
+  sel: number[]; setSel: (ids: number[]) => void;
+  later: (id: number, v: Partial<Item>) => void; flush: (id?: number) => void; patch: (it: Item | number, v: Partial<Item>) => Promise<void>;
+  down: (e: React.PointerEvent, mode: Drag['mode'], it?: Item) => void;
+  removeMany: (list: Item[]) => void; openBoard: (it: Item) => void; setDrawing: (id: number | null) => void;
+  drawDown: (e: React.PointerEvent, it: Item) => void; drawMove: (e: React.PointerEvent, it: Item) => void; drawUp: (it: Item) => void; undoStroke: (it: Item) => void;
+  setPen: React.Dispatch<React.SetStateAction<{ c: string; w: number }>>;
+  linkBoard: (it: Item) => void; toast: (m: string, k?: 'ok' | 'error') => void; tableAdd: (it: Item, rows: string[][], grow: number) => void;
+}
+type Ctx = React.MutableRefObject<CardCtx>;
+
+const colorClass = (it: Item) => (it.kind === 'swatch' || it.kind === 'heading' ? 'mb-c-none' : isHex(it.color) ? 'mb-c-custom' : `mb-c-${it.color || 'none'}`);
+
+/** One card. Drawn again only when its own content, place or state changes, so moving one card among hundreds stays smooth. */
+const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inCol, lifted, dragging, drop, target, drawing, live, pen, kidCount, boards, boardId, full, ctx }: {
+  it: Item; x: number; y: number; w: number; h: number; z: number; selected: boolean; sole: boolean; inCol: boolean; lifted: boolean; dragging: boolean; drop: boolean; target: boolean;
+  drawing: boolean; live: string; pen: { c: string; w: number } | null; kidCount: number; boards: Board[]; boardId: number; full: boolean; ctx: Ctx;
+}) {
+  const c = ctx.current;
+  const auto = !it.text && sole;
+  const text = (cls: string, ph: string, label: string, rows?: number) => <textarea className={cls} defaultValue={it.text || ''} placeholder={ph} aria-label={label} rows={rows}
+    onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} autoFocus={auto} />;
+  const body = () => {
+    switch (it.kind) {
+      case 'note': return text('mb-text', it.color === 'clear' ? 'Write text…' : 'Write an idea…', it.color === 'clear' ? 'Text' : 'Idea');
+      case 'heading': return <textarea className="mb-text mb-heading" defaultValue={it.text || ''} placeholder="Heading" aria-label="Heading" rows={1} style={{ color: hexOf(it.color) || undefined }}
+        onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} autoFocus={auto} />;
+      case 'comment': return <div className={`mb-comment ${it.data.resolved ? 'resolved' : ''}`}>
+        <div className="mb-cm-head"><Icon name="comment" size={13} /><span>Comment</span>
+          <label title="Mark as dealt with"><input type="checkbox" checked={!!it.data.resolved} onChange={() => ctx.current.patch(it, { data: { ...it.data, resolved: !it.data.resolved } })} />Resolved</label></div>
+        {text('mb-text', 'Write a comment…', 'Comment')}
+      </div>;
+      case 'image': {
+        if (!it.image_src) return null;
+        const img = <img src={it.image_src} alt={it.text || 'Picture'} draggable={false} decoding="async" />;
+        if (!it.data.caption) return img;
+        return <figure className="mb-figure"><div className="mb-fig-img">{img}</div>
+          <figcaption><textarea className="mb-cap" defaultValue={it.text || ''} placeholder="Title of the picture" aria-label="Picture title" rows={2}
+            onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} /></figcaption></figure>;
+      }
+      case 'link': return it.url ? <div className="mb-link">
+        <div className="mb-link-top"><Icon name="link" size={14} /><span className="mb-host">{host(it.url)}</span></div>
+        <a href={it.url} target="_blank" rel="noreferrer noopener" title={it.url}>{it.url}</a>
+        <textarea className="mb-text small" defaultValue={it.text || ''} placeholder="Why it matters…" aria-label="Note about the link" onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} /></div> : null;
+      case 'todo': {
+        const xs = it.data.items || []; const done = xs.filter((t) => t.done).length; const hide = !!it.data.hideDone;
+        const set = (n: Todo[]) => ctx.current.later(it.id, { data: { ...it.data, items: n } });
+        const tick = (i: number) => ctx.current.patch(it, { data: { ...it.data, items: xs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) } });
+        const focusTask = (n: number) => window.setTimeout(() => { const l = document.querySelectorAll(`[data-card="${it.id}"] .mb-todo-t`); (l[n < 0 ? l.length - 1 : Math.min(n, l.length - 1)] as HTMLInputElement | undefined)?.focus(); }, 0);
+        const shown = xs.map((t, i) => [t, i] as const).filter(([t]) => !hide || !t.done);
+        return <div className="mb-todo">
+          <div className="mb-todo-head">
+            <input className="mb-todo-title" defaultValue={it.text || ''} placeholder="To-do list" aria-label="To-do list title" onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} />
+            {xs.length > 0 && <span className="faint num">{done}/{xs.length}</span>}
+          </div>
+          {xs.length > 0 && <div className="mb-todo-bar" aria-hidden><span style={{ width: `${(done / xs.length) * 100}%` }} /></div>}
+          <ul>{shown.map(([t, i], n) => (
+            <li key={i} className={t.done ? 'done' : ''}>
+              <input type="checkbox" checked={t.done} aria-label={`Done: ${t.t || 'task'}`} onChange={() => tick(i)} />
+              <input className="mb-todo-t" value={t.t} placeholder="Task" aria-label={`Task ${i + 1}`} autoFocus={i === xs.length - 1 && !t.t && sole}
+                onChange={(e) => set(xs.map((y, j) => (j === i ? { ...y, t: e.target.value } : y)))} onBlur={() => ctx.current.flush(it.id)}
+                onKeyDown={(e) => {
+                  const swap = (d: number) => { const j = i + d; if (j < 0 || j >= xs.length) return; const m = [...xs]; [m[i], m[j]] = [m[j], m[i]]; set(m); focusTask(n + d); };
+                  if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); swap(-1); }
+                  else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); swap(1); }
+                  else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void tick(i); }
+                  else if (e.key === 'Enter') { e.preventDefault(); const m = [...xs]; m.splice(i + 1, 0, { t: '', done: false }); set(m); focusTask(n + 1); }
+                  else if (e.key === 'Backspace' && !t.t && xs.length > 1) { e.preventDefault(); set(xs.filter((_, j) => j !== i)); focusTask(n - 1); }
+                  else if (e.key === 'ArrowDown') { e.preventDefault(); focusTask(n + 1); }
+                  else if (e.key === 'ArrowUp' && n > 0) { e.preventDefault(); focusTask(n - 1); }
+                }} />
+              <button type="button" className="mb-todo-x" aria-label={`Remove task ${i + 1}`} title="Remove this task" onClick={() => { const m = xs.filter((_, j) => j !== i); ctx.current.patch(it, { data: { ...it.data, items: m.length ? m : [{ t: '', done: false }] } }); }}>×</button>
+            </li>))}</ul>
+          <div className="mb-todo-foot">
+            <button type="button" className="linkbtn mb-todo-add" onClick={() => { set([...xs, { t: '', done: false }]); focusTask(-1); }}>+ Add a task</button>
+            {done > 0 && <button type="button" className="linkbtn mb-todo-add" onClick={() => ctx.current.patch(it, { data: { ...it.data, hideDone: !hide } })}>{hide ? `Show ${done} done` : 'Hide done'}</button>}
+          </div>
+        </div>;
+      }
+      case 'table': {
+        const rows = it.data.rows?.length ? it.data.rows : [['']];
+        const set = (r: string[][]) => ctx.current.later(it.id, { data: { ...it.data, rows: r } });
+        const cell = (r: number, k: number) => window.setTimeout(() => (document.querySelector(`[data-card="${it.id}"] [data-cell="${r}-${k}"]`) as HTMLTextAreaElement | null)?.focus(), 0);
+        const width = rows[0].length;
+        return <div className="mb-table-wrap">
+          <input className="mb-table-title" defaultValue={it.text || ''} placeholder="Table" aria-label="Table title" onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} />
+          <table className={`mb-table ${it.data.head !== false ? 'head' : ''}`}><tbody>{rows.map((r, i) => (
+            <tr key={i}>{r.map((v, k) => (
+              <td key={k}><textarea className="mb-cell" rows={1} value={v} data-cell={`${i}-${k}`} aria-label={`Row ${i + 1}, column ${k + 1}`} autoFocus={auto && i === 0 && k === 0 && rows.every((x) => x.every((y) => !y))}
+                onFocus={() => { if (!ctx.current.sel.includes(it.id) || ctx.current.sel.length > 1) ctx.current.setSel([it.id]); }}
+                onChange={(e) => set(rows.map((x, a) => (a === i ? x.map((y, b) => (b === k ? e.target.value : y)) : x)))} onBlur={() => ctx.current.flush(it.id)}
+                onKeyDown={(e) => {
+                  const last = i === rows.length - 1;
+                  if (e.key === 'Tab') {
+                    e.preventDefault();
+                    if (e.shiftKey) { if (k > 0) cell(i, k - 1); else if (i > 0) cell(i - 1, width - 1); return; }
+                    if (k < width - 1) cell(i, k + 1); else if (!last) cell(i + 1, 0); else { ctx.current.tableAdd(it, [...rows, Array(width).fill('')], 34); cell(i + 1, 0); }
+                  } else if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (last) ctx.current.tableAdd(it, [...rows, Array(width).fill('')], 34);
+                    cell(i + 1, k);
+                  } else if (e.key === 'ArrowUp' && i > 0 && !v.includes('\n')) { e.preventDefault(); cell(i - 1, k); }
+                  else if (e.key === 'ArrowDown' && !last && !v.includes('\n')) { e.preventDefault(); cell(i + 1, k); }
+                }} /></td>))}</tr>))}</tbody></table>
+        </div>;
+      }
+      case 'column': return <div className="mb-col-head"><input defaultValue={it.text || ''} placeholder="Column" aria-label="Column title" onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} autoFocus={auto} />
+        <span className="faint num" title={`${kidCount} card${kidCount === 1 ? '' : 's'}`}>{kidCount}</span>{kidCount === 0 && <div className="mb-col-empty">Drag cards here</div>}</div>;
+      case 'board': {
+        const tgt = boards.find((b) => b.id === it.data.board_id);
+        if (it.data.board_id && !tgt && boards.length) return <div className="mb-board pick"><Icon name="boards" size={26} /><span className="faint">The linked board was deleted.</span><button type="button" className="linkbtn" onClick={() => ctx.current.patch(it, { data: { board_id: null } })}>Link another board</button></div>;
+        return tgt ? (
+          <button type="button" className="mb-board" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); ctx.current.openBoard(it); } }} title="Double-click to open">
+            <Icon name="boards" size={30} /><span className="t">{tgt.title}</span><span className="faint" style={{ fontSize: 12 }}>{tgt.items} card{tgt.items === 1 ? '' : 's'} · double-click to open</span>
+          </button>
+        ) : (
+          <div className="mb-board pick">
+            <Icon name="boards" size={26} />
+            <select className="select" value="" aria-label="Board to open from this card" onChange={(e) => { if (e.target.value) void ctx.current.patch(it, { data: { board_id: Number(e.target.value) } }); }}>
+              <option value="">Choose a board…</option>
+              {boards.filter((b) => b.id !== boardId).map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
+            </select>
+            <button type="button" className="linkbtn" disabled={full} title={full ? `All ${BOARD_LIMIT} infinite boards are in use` : undefined} onClick={() => ctx.current.linkBoard(it)}>or make a new board</button>
+          </div>
+        );
+      }
+      case 'swatch': return <div className="mb-swatch">
+        <label className="chip" style={{ background: it.color || '#8a3ffc' }} title="Change the colour"><input type="color" value={it.color || '#8a3ffc'} aria-label="Swatch colour" onChange={(e) => ctx.current.later(it.id, { color: e.target.value })} onBlur={() => ctx.current.flush(it.id)} /></label>
+        <input className="mb-sw-name" defaultValue={it.text || ''} placeholder="Name" aria-label="Colour name" onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} />
+        <button type="button" className="mb-hex num" title="Copy the colour code" onClick={() => { void navigator.clipboard.writeText((it.color || '').toUpperCase()).then(() => ctx.current.toast(`${(it.color || '').toUpperCase()} copied`, 'ok')).catch(() => ctx.current.toast('Could not copy the colour code', 'error')); }}>{(it.color || '').toUpperCase()}</button>
+      </div>;
+      case 'sketch': return <>
+        <svg className={`mb-sketch ${drawing ? 'on' : ''}`} viewBox={`0 0 ${it.data.vw || 320} ${it.data.vh || 240}`} preserveAspectRatio="none" role="img" aria-label={drawing ? 'Sketch: drawing' : 'Sketch'}
+          onPointerDown={(e) => ctx.current.drawDown(e, it)} onPointerMove={(e) => ctx.current.drawMove(e, it)} onPointerUp={() => ctx.current.drawUp(it)} onPointerCancel={() => ctx.current.drawUp(it)}>
+          {(it.data.paths || []).map((p, i) => <path key={i} d={p.d} stroke={p.c} strokeWidth={p.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
+          {drawing && live && pen && <path d={live} stroke={pen.c} strokeWidth={pen.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        {!drawing && !(it.data.paths || []).length && <div className="mb-sketch-hint">Double-click to draw</div>}
+      </>;
+      default: return null;
+    }
+  };
+  const cls = ['mb-card', `k-${it.kind}`, colorClass(it), it.kind === 'image' && it.data.caption ? 'k-figure' : '', selected ? 'sel' : '', inCol ? 'in-col' : '', lifted ? 'lifted' : '', dragging ? 'dragging' : '', drop ? 'drop' : '', target ? 'link-target' : '', drawing ? 'drawing' : '', it.kind === 'comment' && it.data.resolved ? 'resolved' : ''].filter(Boolean).join(' ');
+  return (
+    <div data-card={it.id} className={cls} style={{ left: x, top: y, width: w, height: h, zIndex: z, ...(isHex(it.color) && it.kind !== 'swatch' ? { '--mbc': it.color } as React.CSSProperties : null) }}
+      onDoubleClick={(e) => { if (it.kind === 'sketch') { e.stopPropagation(); c.setDrawing(it.id); } else if (it.kind === 'board' && it.data.board_id) { e.stopPropagation(); c.openBoard(it); } }}
+      onPointerDown={(e) => { if ((e.target as HTMLElement).closest('textarea, input, a, button, select, label, .mb-sketch.on')) { if (!ctx.current.sel.includes(it.id)) ctx.current.setSel([it.id]); e.stopPropagation(); return; } ctx.current.down(e, 'move', it); }}>
+      <div className="mb-grip" title="Drag to move">
+        <button type="button" className="mb-x" aria-label="Remove card" onClick={() => void ctx.current.removeMany([it])}>×</button>
+      </div>
+      {body()}
+      <span className="mb-size" onPointerDown={(e) => ctx.current.down(e, 'size', it)} aria-hidden />
+    </div>
+  );
+});
+
+/** A line or arrow: straight or bent, solid, dashed or dotted, with a head at either end; its ends can join cards. */
+const LineView = memo(function LineView({ it, x1, y1, x2, y2, cx, cy, mx, my, z, selected, joinedA, joinedB, ctx }: {
+  it: Item; x1: number; y1: number; x2: number; y2: number; cx: number; cy: number; mx: number; my: number; z: number; selected: boolean; joinedA: boolean; joinedB: boolean; ctx: Ctx;
+}) {
+  const sw = it.data.width ?? 2.5; const pad = 16 + sw * 2;
+  const ox = Math.min(x1, x2, mx) - pad; const oy = Math.min(y1, y2, my) - pad;
+  const W = Math.max(x1, x2, mx) - ox + pad; const H = Math.max(y1, y2, my) - oy + pad;
+  const L = (v: number, o: number) => Math.round((v - o) * 10) / 10;
+  const bent = !!it.data.bend;
+  const d = bent ? `M${L(x1, ox)} ${L(y1, oy)} Q${L(cx, ox)} ${L(cy, oy)} ${L(x2, ox)} ${L(y2, oy)}` : `M${L(x1, ox)} ${L(y1, oy)} L${L(x2, ox)} ${L(y2, oy)}`;
+  const color = hexOf(it.color) || 'var(--text-2)';
+  const head = 6 + sw * 2.2;
+  const dash = it.data.dash === 'dash' ? `${sw * 3.2} ${sw * 2.4}` : it.data.dash === 'dot' ? `0.01 ${sw * 2.4}` : undefined;
+  const label = `${it.data.arrow || it.data.start ? 'Arrow' : 'Line'}${joinedA || joinedB ? ' joining cards' : ''}`;
+  return (
+    <div data-card={it.id} className={`mb-line ${selected ? 'sel' : ''}`} style={{ left: ox, top: oy, width: W, height: H, zIndex: z }}>
+      <svg width={W} height={H} aria-label={label} role="img">
+        <defs><marker id={`ah${it.id}`} viewBox="0 0 10 10" refX="7" refY="5" markerUnits="userSpaceOnUse" markerWidth={head} markerHeight={head} orient="auto-start-reverse"><path d="M0 0.5 10 5 0 9.5z" style={{ fill: color }} /></marker></defs>
+        <path d={d} className="hit" fill="none" style={{ strokeWidth: Math.max(16, sw + 12) }} onPointerDown={(e) => ctx.current.down(e, 'move', it)} />
+        <path d={d} fill="none" style={{ stroke: color }} strokeWidth={sw} strokeLinecap="round" strokeDasharray={dash} markerEnd={it.data.arrow ? `url(#ah${it.id})` : undefined} markerStart={it.data.start ? `url(#ah${it.id})` : undefined} pointerEvents="none" />
+      </svg>
+      {selected && <>
+        <span className={`mb-end ${joinedA ? 'joined' : ''}`} style={{ left: x1 - ox - 6, top: y1 - oy - 6 }} onPointerDown={(e) => ctx.current.down(e, 'start', it)} title="Drag onto a card to join it" aria-hidden />
+        <span className={`mb-end ${joinedB ? 'joined' : ''}`} style={{ left: x2 - ox - 6, top: y2 - oy - 6 }} onPointerDown={(e) => ctx.current.down(e, 'end', it)} title="Drag onto a card to join it" aria-hidden />
+        <span className="mb-bend" style={{ left: mx - ox - 6, top: my - oy - 6 }} onPointerDown={(e) => ctx.current.down(e, 'bend', it)}
+          onDoubleClick={(e) => { e.stopPropagation(); void ctx.current.patch(it, { data: { ...it.data, bend: 0 } }); }} title="Drag to bend the line; double-click to straighten" aria-hidden />
+      </>}
+    </div>
+  );
+});
+
+/** The board's colours, a text-only choice for notes and headings, and any other colour. */
+function ColorChoice({ list, onPick, onAny, onAnyDone, menu }: { list: Item[]; onPick: (c: string) => void; onAny: (hex: string) => void; onAnyDone: () => void; menu?: boolean }) {
+  const all = (c: string) => list.length > 0 && list.every((n) => n.color === c);
+  const clear = list.every((n) => n.kind === 'note' || n.kind === 'heading');
+  const custom = list.length > 0 && list.every((n) => isHex(n.color)) ? list[0].color! : '';
+  const role = menu ? 'menuitemradio' : 'radio';
+  return (
+    <div className={menu ? 'mi-colors' : 'mb-colors'} role={menu ? 'group' : 'radiogroup'} aria-label="Colour">
+      {[...COLORS, ...(clear ? ['clear'] : [])].map((c) => (
+        <button key={c} type="button" role={role} aria-checked={all(c)} aria-label={c === 'clear' ? 'Text only (no background)' : `Colour ${c}`} title={c === 'clear' ? 'Text only' : c}
+          className={`mb-sw mb-c-${c} ${all(c) ? 'on' : ''}`} style={c === 'clear' ? undefined : { background: LINE_HEX[c] }} onClick={() => onPick(c)} />))}
+      <label className={`mb-sw mb-sw-any ${custom ? 'on' : ''}`} title="Any colour" style={custom ? { background: custom } : undefined}>
+        <input type="color" value={custom || hexOf(list[0]?.color) || '#8a3ffc'} aria-label="Any colour" onChange={(e) => onAny(e.target.value)} onBlur={onAnyDone} />
+      </label>
+    </div>
+  );
+}
+
+const reducedMotion = () => document.documentElement.dataset.motion === 'reduced' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+type View = { x: number; y: number; s: number };
+const readView = (id?: string): View => { try { const v = JSON.parse(localStorage.getItem(`moodboard-view-${id}`) || ''); if (Number.isFinite(v.x) && Number.isFinite(v.y) && v.s > 0) return v; } catch { /* none kept */ } return { x: 40, y: 40, s: 1 }; };
+
 /** One board: an endless canvas with a tool rail (click or drag a tool onto the board), right-click menus,
- *  columns that hold cards, multi-select, copy and paste between boards, and saving as you go. */
+ *  columns that hold cards, lines that join cards, multi-select, copy and paste between boards, and saving as you go.
+ *  Panning and zooming move the board directly (no re-drawing of cards), and cards are drawn again only when they change. */
 export function MoodboardPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -185,27 +445,64 @@ export function MoodboardPage() {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [save, setSave] = useState<SaveState>('saved');
   const [loose, setLoose] = useState<Set<number>>(new Set()); // cards being dragged out of (or into) a column
+  const [dragging, setDragging] = useState<Set<number>>(new Set());
   const [dropCol, setDropCol] = useState<number | null>(null);
+  const [linkTarget, setLinkTarget] = useState<number | null>(null);
+  const [wire, setWire] = useState<{ from: number; x: number; y: number } | null>(null);
   const [drawing, setDrawing] = useState<number | null>(null);
   const [pen, setPen] = useState({ c: PENS[0], w: 3 });
   const [live, setLive] = useState<string>('');
   const [binOpen, setBinOpen] = useState(false);
-  const [view, setView] = useState(() => { try { return JSON.parse(localStorage.getItem(`moodboard-view-${id}`) || '') as { x: number; y: number; s: number }; } catch { return { x: 40, y: 40, s: 1 }; } });
+  const viewRef = useRef<View>(readView(id));
+  const [, setViewTick] = useState(0);
+  const view = viewRef.current;
   const stage = useRef<HTMLDivElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
-  const fileAt = useRef<{ x: number; y: number; parent?: number | null } | null>(null);
+  const fileAt = useRef<{ x: number; y: number; parent?: number | null; caption?: boolean } | null>(null);
   const pasteAt = useRef<{ x: number; y: number } | null>(null);
   const pointer = useRef<{ x: number; y: number } | null>(null);
   const pasteRun = useRef(0);
   const clickRun = useRef(0);
   const drag = useRef<Drag | null>(null);
   const dropRef = useRef<number | null>(null);
+  const linkRef = useRef<number | null>(null);
   const toolDrag = useRef<{ tool: ToolId; sx: number; sy: number; moved: boolean } | null>(null);
   const [ghost, setGhost] = useState<{ tool: ToolId; x: number; y: number } | null>(null);
   const stroke = useRef<{ id: number; pts: number[][] } | null>(null);
   const itemsRef = useRef(items); itemsRef.current = items;
-  const { pos, kids } = useMemo(() => layout(items, loose), [items, loose]);
+  const { pos, kids, lines } = useMemo(() => layout(items, loose), [items, loose]);
   const posRef = useRef(pos); posRef.current = pos;
+  const linesRef = useRef(lines); linesRef.current = lines;
+
+  // ── The view: panning and zooming write straight to the board's transform on the next frame; the page catches up
+  //    (zoom figure, saved place) once the movement settles. Fit and the zoom keys glide; a flung pan coasts to a stop.
+  const paintFrame = useRef(0); const settle = useRef(0); const glide = useRef(0);
+  const paint = () => {
+    paintFrame.current = 0; const v = viewRef.current;
+    if (layer.current) layer.current.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
+    const st = stage.current; if (st) { st.style.backgroundPosition = `${v.x}px ${v.y}px`; st.style.backgroundSize = `${28 * v.s}px ${28 * v.s}px`; }
+  };
+  const setView = useCallback((next: View | ((v: View) => View)) => {
+    viewRef.current = typeof next === 'function' ? next(viewRef.current) : next;
+    if (!paintFrame.current) paintFrame.current = requestAnimationFrame(paint);
+    stage.current?.classList.add('moving');
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => {
+      stage.current?.classList.remove('moving'); setViewTick((t) => t + 1);
+      try { localStorage.setItem(`moodboard-view-${id}`, JSON.stringify(viewRef.current)); } catch { /* ignore */ }
+    }, 180);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stopGlide = () => { cancelAnimationFrame(glide.current); glide.current = 0; };
+  /** Move the view smoothly to where `at(k)` says, k going from 0 to 1 (eased), in about a quarter of a second. */
+  const glideTo = (at: (k: number) => View, ms = 260) => {
+    stopGlide();
+    if (reducedMotion()) { setView(at(1)); return; }
+    const t0 = performance.now();
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / ms); setView(at(1 - Math.pow(1 - k, 3))); glide.current = k < 1 ? requestAnimationFrame(step) : 0; };
+    glide.current = requestAnimationFrame(step);
+  };
+  useEffect(() => () => { stopGlide(); cancelAnimationFrame(paintFrame.current); window.clearTimeout(settle.current); }, []);
 
   // ── Saving: every change is sent at once (typing after a short pause), one request at a time per card, kept for Retry on failure.
   const chains = useRef(new Map<number, Promise<void>>());
@@ -261,7 +558,8 @@ export function MoodboardPage() {
   const loadBoards = () => api.get<Board[]>('/moodboards').then(setBoards).catch(() => {});
   const reload = () => api.get<{ board: Board; items: Item[] }>(`/moodboards/${id}`).then((d) => { setBoard(d.board); setItems(d.items.map(norm)); });
   useEffect(() => {
-    setBoard(null); setSel([]); setMenu(null); setError(''); setDrawing(null); setLoose(new Set());
+    setBoard(null); setSel([]); setMenu(null); setError(''); setDrawing(null); setLoose(new Set()); setDragging(new Set()); setWire(null);
+    stopGlide(); viewRef.current = readView(id); setViewTick((t) => t + 1);
     const pending = Object.entries(readStash()).filter(([, e]) => e.board === Number(id));
     (async () => {
       if (pending.length) {
@@ -276,9 +574,8 @@ export function MoodboardPage() {
     })().catch((e) => setError(e.message));
     void loadBoards();
   }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { try { localStorage.setItem(`moodboard-view-${id}`, JSON.stringify(view)); } catch { /* ignore */ } }, [view, id]);
 
-  const toBoard = (cx: number, cy: number) => { const r = stage.current!.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.s, y: (cy - r.top - view.y) / view.s }; };
+  const toBoard = (cx: number, cy: number) => { const r = stage.current!.getBoundingClientRect(); const v = viewRef.current; return { x: (cx - r.left - v.x) / v.s, y: (cy - r.top - v.y) / v.s }; };
   const center = () => { const r = stage.current!.getBoundingClientRect(); const n = (clickRun.current++ % 8) * 22; return toBoard(r.left + r.width / 2 - 120 + n, r.top + r.height / 2 - 80 + n); };
   /** The nearest empty place to the middle of the view for a new card of this size, so clicked tools never cover other cards. */
   const freeSpot = (w: number, h: number) => {
@@ -293,10 +590,16 @@ export function MoodboardPage() {
     return center();
   };
   const here = () => pasteAt.current || pointer.current || center();
+  const zAt = (it: Item) => (it.parent_id != null && !loose.has(it.id) ? (itemsRef.current.find((c) => c.id === it.parent_id)?.z ?? 0) + 1 : it.z);
   /** The column under a point of the board (not counting the cards being moved). */
   const columnAt = (p: { x: number; y: number }, skip: Set<number> = new Set()) => {
     const cols = itemsRef.current.filter((c) => c.kind === 'column' && !skip.has(c.id)).sort((a, b) => b.z - a.z);
     return cols.find((c) => { const b = posRef.current.get(c.id); return b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }) || null;
+  };
+  /** The top card under a point (lines aside), for joining a line to it. */
+  const cardAt = (p: { x: number; y: number }, skip: number | null) => {
+    const xs = itemsRef.current.filter((c) => c.kind !== 'line' && c.id !== skip).sort((a, b) => zAt(b) - zAt(a));
+    return xs.find((c) => { const b = posRef.current.get(c.id); return b && p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h; }) || null;
   };
   const endOf = (col: number) => Math.max(0, ...itemsRef.current.filter((x) => x.parent_id === col).map((x) => x.y + 10));
 
@@ -312,14 +615,15 @@ export function MoodboardPage() {
       setItems((xs) => [...xs, ...made]); setSel(made.filter((m) => m.parent_id == null).map((m) => m.id)); dataChanged(); return made;
     } catch (e) { toast((e as Error).message, 'error'); return []; }
   }
-  async function addPictures(files: File[], at?: { x: number; y: number; parent?: number | null }) {
-    let p: { x: number; y: number; parent?: number | null } = at || center();
+  async function addPictures(files: File[], at?: { x: number; y: number; parent?: number | null; caption?: boolean }) {
+    let p: { x: number; y: number; parent?: number | null; caption?: boolean } = at || center();
     const pics = files.filter((x) => x.type.startsWith('image/'));
     if (!pics.length && files.length) { toast('Only pictures can be dropped on the board', 'error'); return; }
     for (const f of pics) {
       try {
-        const s = await storePicture(f, f.name); const w = Math.min(360, s.width || 280); const h = s.width && s.height ? Math.round((w * s.height) / s.width) : 220;
-        await add({ kind: 'image', image_src: s.src, text: f.name.replace(/\.[a-z0-9]+$/i, ''), x: p.x, y: p.parent ? endOf(p.parent) : p.y, w, h, parent_id: p.parent ?? null }); p = { ...p, x: p.x + 30, y: p.y + 30 };
+        const s = await storePicture(f, f.name); const w = Math.max(160, Math.min(360, s.width || 280)); const h = s.width && s.height ? Math.round((w * s.height) / s.width) : 220;
+        await add({ kind: 'image', image_src: s.src, text: f.name.replace(/\.[a-z0-9]+$/i, ''), x: p.x, y: p.parent ? endOf(p.parent) : p.y, w, h: h + (p.caption ? CAPTION_H : 0), parent_id: p.parent ?? null, ...(p.caption ? { data: { caption: true } } : null) });
+        p = { ...p, x: p.x + 30, y: p.y + 30 };
       } catch (e) { toast((e as Error).message, 'error'); }
     }
   }
@@ -334,8 +638,8 @@ export function MoodboardPage() {
   async function applyTool(tool: ToolId, at: { x: number; y: number }, viaDrop = false) {
     const col = viaDrop && !['column', 'line'].includes(tool) ? columnAt(at) : null;
     const parent = col ? col.id : null;
-    if (at === CLICKED) at = freeSpot(tool === 'link' ? 240 : 300, tool === 'link' ? 160 : 220);
-    if (tool === 'picture') { fileAt.current = { ...at, parent }; file.current?.click(); return; }
+    if (at === CLICKED && (tool === 'picture' || tool === 'figure' || tool === 'link')) at = freeSpot(tool === 'link' ? 240 : 300, tool === 'link' ? 160 : 220);
+    if (tool === 'picture' || tool === 'figure') { fileAt.current = { ...at, parent, caption: tool === 'figure' }; file.current?.click(); return; }
     if (tool === 'link') { void addLink(at, parent); return; }
     const pre = PRESETS[tool];
     const spot = at === CLICKED ? freeSpot(pre.w ?? 240, tool === 'line' ? 30 : pre.h ?? 160) : at;
@@ -345,20 +649,29 @@ export function MoodboardPage() {
   }
 
   const selectedItems = () => itemsRef.current.filter((x) => sel.includes(x.id));
+  /** A line as it is drawn now: its ends where they show (so a copy without the joined cards keeps its place). */
+  const lineNow = (it: Item): Pick<Item, 'x' | 'y'> & { data: Data } => {
+    const g = linesRef.current.get(it.id); if (!g) return it;
+    return { x: Math.round(g.x1), y: Math.round(g.y1), data: { ...it.data, dx: Math.round(g.x2 - g.x1), dy: Math.round(g.y2 - g.y1) } };
+  };
   const card = (it: Item, extra?: Partial<CardData>): CardData => {
     const b = posRef.current.get(it.id); const v = { ...it, ...timers.current.get(it.id)?.v };
-    return { kind: v.kind, x: b?.x ?? v.x, y: b?.y ?? v.y, w: b?.w ?? v.w, h: v.h, color: v.color, text: v.text, image_src: v.image_src, url: v.url, data: v.data, ...extra };
+    return { kind: v.kind, x: b?.x ?? v.x, y: b?.y ?? v.y, w: b?.w ?? v.w, h: v.h, color: v.color, text: v.text, image_src: v.image_src, url: v.url, data: v.data, ref: `c${it.id}`, ...extra };
   };
-  /** The chosen cards as data: a chosen column brings its cards along. */
+  /** The chosen cards as data: a chosen column brings its cards along; a line keeps joining the cards copied with it. */
   const cardsOf = (list: Item[]): CardData[] => {
     const out: CardData[] = []; const ids = new Set(list.map((x) => x.id));
+    for (const it of list) if (it.kind === 'column') for (const k of itemsRef.current) if (k.parent_id === it.id) ids.add(k.id);
     for (const it of list) {
-      if (it.parent_id != null && ids.has(it.parent_id)) continue;
+      if (it.parent_id != null && list.some((c) => c.id === it.parent_id)) continue;
       if (it.kind === 'column') {
-        out.push({ ...card(it), h: it.h, ref: `c${it.id}` });
+        out.push({ ...card(it), h: it.h });
         for (const k of itemsRef.current.filter((x) => x.parent_id === it.id).sort((a, b) => a.y - b.y)) out.push({ ...card(k), w: k.w, y: k.y, parent_ref: `c${it.id}` });
-      } else if (it.kind === 'line') out.push({ ...card(it), x: it.x, y: it.y, w: it.w });
-      else out.push(card(it));
+      } else if (it.kind === 'line') {
+        const n = lineNow(it); const d: Data = { ...n.data };
+        for (const k of ['from', 'to'] as const) { const t = d[k]; delete d[k]; if (t != null && ids.has(t)) d[`${k}_ref`] = `c${t}`; }
+        out.push({ ...card(it), x: n.x, y: n.y, w: it.w, data: d });
+      } else out.push(card(it));
     }
     return out;
   };
@@ -366,6 +679,8 @@ export function MoodboardPage() {
     if (!list.length) return;
     const ids = list.map((x) => x.id);
     const homes = itemsRef.current.filter((x) => x.parent_id != null && ids.includes(x.parent_id) && !ids.includes(x.id)).map((x) => ({ id: x.id, parent_id: x.parent_id, y: x.y }));
+    // Lines joined to a removed card stay where they show (and join it again if it is brought back).
+    for (const l of itemsRef.current) if (l.kind === 'line' && !ids.includes(l.id) && ((l.data.from != null && ids.includes(l.data.from)) || (l.data.to != null && ids.includes(l.data.to)))) { const n = lineNow(l); void patch(l, { x: n.x, y: n.y, data: n.data }); }
     // Unsaved typing in a removed card is saved first, so Undo or Recently removed brings back the latest text.
     const unsaved = list.map((it) => [it.id, { ...failed.current.get(it.id), ...timers.current.get(it.id)?.v }] as const).filter(([, v]) => Object.keys(v).length);
     for (const k of ids) { const t = timers.current.get(k); if (t) { window.clearTimeout(t.t); timers.current.delete(k); } failed.current.delete(k); }
@@ -402,6 +717,31 @@ export function MoodboardPage() {
     window.setTimeout(() => (document.querySelector(`[data-card="${it.id}"] textarea, [data-card="${it.id}"] input:not([type=checkbox]):not([type=color]), [data-card="${it.id}"] select`) as HTMLElement | null)?.focus(), 0);
   };
   const openBoard = (it: Item) => { if (it.data.board_id) navigate(`/moodboard/${it.data.board_id}`); else editText(it); };
+  /** Change the chosen tables: add or take away a row or column, or turn the header row on or off. */
+  const tableAdd = (it: Item, rows: string[][], grow: number) => { const cur = itemsRef.current.find((x) => x.id === it.id) || it; flush(it.id); void patch(cur, { data: { ...cur.data, rows }, ...(grow ? { h: Math.max(60, cur.h + grow) } : null) }); };
+  const tableOp = (op: 'row' | 'col' | 'row-' | 'col-' | 'head') => {
+    for (const it of selectedItems().filter((x) => x.kind === 'table')) {
+      const r = (timers.current.get(it.id)?.v.data?.rows || it.data.rows || [['']]).map((x) => [...x]);
+      if (op === 'row') tableAdd(it, [...r, Array(r[0].length).fill('')], 34);
+      else if (op === 'col' && r[0].length < 30) { tableAdd(it, r.map((x) => [...x, '']), 0); if (it.parent_id == null) void patch(it.id, { w: it.w + 110 }); }
+      else if (op === 'row-' && r.length > 1) tableAdd(it, r.slice(0, -1), -34);
+      else if (op === 'col-' && r[0].length > 1) { tableAdd(it, r.map((x) => x.slice(0, -1)), 0); if (it.parent_id == null) void patch(it.id, { w: Math.max(120, it.w - 110) }); }
+      else if (op === 'head') void patch(it, { data: { ...it.data, head: it.data.head === false } });
+    }
+  };
+  const toggleCaption = () => { for (const it of selectedItems().filter((x) => x.kind === 'image')) { const on = !it.data.caption; void patch(it, { data: { ...it.data, caption: on }, h: Math.max(60, it.h + (on ? CAPTION_H : -CAPTION_H)) }); if (on) editText(it); } };
+  const todoOp = (op: 'hide' | 'clear' | 'all') => {
+    for (const it of selectedItems().filter((x) => x.kind === 'todo')) {
+      const xs = it.data.items || [];
+      if (op === 'hide') void patch(it, { data: { ...it.data, hideDone: !it.data.hideDone } });
+      else if (op === 'all') { const every = xs.every((t) => t.done); void patch(it, { data: { ...it.data, items: xs.map((t) => ({ ...t, done: !every })) } }); }
+      else { const left = xs.filter((t) => !t.done); void patch(it, { data: { ...it.data, items: left.length ? left : [{ t: '', done: false }] } }); }
+    }
+  };
+  /** Change the chosen lines: arrow heads, style, thickness, bend. */
+  const lineSet = (v: Partial<Data>) => { for (const it of selectedItems().filter((x) => x.kind === 'line')) void patch(it, { data: { ...it.data, ...v } }); };
+  const paint1 = (c: string) => { for (const n of selectedItems().filter((x) => TINTABLE.includes(x.kind))) void patch(n, { color: c }); };
+  const paintAny = (c: string) => { for (const n of selectedItems().filter((x) => TINTABLE.includes(x.kind))) later(n.id, { color: c }); };
 
   // Copy, cut and paste go through the system clipboard: cards paste as cards on any board, and as text elsewhere.
   const native = (action: 'copy' | 'cut' | 'paste') => {
@@ -416,7 +756,9 @@ export function MoodboardPage() {
       if (typingIn(e.target) || document.querySelector('.overlay')) return;
       const list = selectedItems(); if (!list.length || !e.clipboardData) return;
       const cards = cardsOf(list);
-      const words = (c: CardData) => c.kind === 'todo' ? [c.text, ...(c.data.items || []).map((i) => `${i.done ? '☑' : '☐'} ${i.t}`)].filter(Boolean).join('\n') : c.kind === 'swatch' ? [c.text, c.color].filter(Boolean).join(' ') : c.text || c.url || (c.kind === 'image' ? 'Picture' : '');
+      const words = (c: CardData) => c.kind === 'todo' ? [c.text, ...(c.data.items || []).map((i) => `${i.done ? '☑' : '☐'} ${i.t}`)].filter(Boolean).join('\n')
+        : c.kind === 'table' ? [c.text, ...(c.data.rows || []).map((r) => r.join('\t'))].filter(Boolean).join('\n')
+        : c.kind === 'swatch' ? [c.text, c.color].filter(Boolean).join(' ') : c.text || c.url || (c.kind === 'image' ? 'Picture' : '');
       const text = cards.map(words).filter(Boolean).join('\n\n') || 'Moodboard cards';
       e.preventDefault();
       e.clipboardData.setData('text/plain', text);
@@ -436,39 +778,52 @@ export function MoodboardPage() {
       const at = here(); pasteAt.current = null;
       let cards: CardData[] | null = null;
       try { const raw = e.clipboardData?.getData(CLIP_TYPE); if (raw) cards = JSON.parse(raw); } catch { cards = null; }
-      const text = (e.clipboardData?.getData('text/plain') || '').trim();
-      if (!cards && cardClip && text && text === cardClip.text) cards = cardClip.cards;
+      const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+      if (!cards && cardClip && text && text.trim() === cardClip.text.trim()) cards = cardClip.cards;
       if (cards?.length) { e.preventDefault(); void pasteCards(cards, at); return; }
       const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type.startsWith('image/'));
       if (files.length) { e.preventDefault(); void addPictures(files, at); return; }
-      if (!text) return;
+      if (!text.trim()) return;
       e.preventDefault();
-      if (/^https?:\/\/\S+$/i.test(text)) void add({ kind: 'link', url: text, text: null, ...at });
-      else if (/^#[0-9a-f]{6}$/i.test(text)) void add({ ...PRESETS.swatch, color: text.toLowerCase(), ...at });
-      else if (/^[-*•☐☑] /m.test(text) && text.split('\n').length > 1) {
-        const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-        const tasks = lines.filter((l) => /^[-*•☐☑] /.test(l)); const title = lines.find((l) => !/^[-*•☐☑] /.test(l)) || '';
+      const lines = text.split('\n');
+      if (/^https?:\/\/\S+$/i.test(text.trim())) void add({ kind: 'link', url: text.trim(), text: null, ...at });
+      else if (/^#[0-9a-f]{6}$/i.test(text.trim())) void add({ ...PRESETS.swatch, color: text.trim().toLowerCase(), ...at });
+      else if (lines.length > 1 && lines.every((l) => l.includes('\t'))) {
+        // Cells copied from a spreadsheet or a table: a table card
+        const rows = lines.slice(0, 200).map((l) => l.split('\t').slice(0, 30)); const width = Math.max(...rows.map((r) => r.length));
+        const full = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+        void add({ ...PRESETS.table, w: Math.min(1200, Math.max(300, width * 130)), h: Math.min(1400, 60 + full.length * 34), data: { rows: full, head: true }, ...at });
+      } else if (/^[-*•☐☑] /m.test(text) && lines.length > 1) {
+        const ls = lines.map((l) => l.trim()).filter(Boolean);
+        const tasks = ls.filter((l) => /^[-*•☐☑] /.test(l)); const title = ls.find((l) => !/^[-*•☐☑] /.test(l)) || '';
         void add({ ...PRESETS.todo, text: title, h: Math.min(600, 90 + tasks.length * 28), data: { items: tasks.map((l) => ({ t: l.slice(2), done: l.startsWith('☑') })) }, ...at });
-      } else void add({ ...PRESETS.note, text, ...at });
+      } else void add({ ...PRESETS.note, text: text.trim(), ...at });
     };
     document.addEventListener('copy', copy); document.addEventListener('cut', cut); document.addEventListener('paste', paste);
     return () => { document.removeEventListener('copy', copy); document.removeEventListener('cut', cut); document.removeEventListener('paste', paste); };
   });
 
-  const zoom = (f: number, cx?: number, cy?: number) => setView((v) => {
-    const s = Math.max(0.15, Math.min(3, v.s * f));
+  /** Zoom by a factor around a point of the screen (the middle when none is given); glides unless asked not to. */
+  const zoom = (f: number, cx?: number, cy?: number, smooth = true) => {
     const r = stage.current!.getBoundingClientRect(); const px = (cx ?? r.left + r.width / 2) - r.left; const py = (cy ?? r.top + r.height / 2) - r.top;
-    return { s, x: px - ((px - v.x) * s) / v.s, y: py - ((py - v.y) * s) / v.s };
-  });
-  const actual = () => zoom(1 / view.s);
+    const from = viewRef.current;
+    const s1 = Math.max(0.15, Math.min(3, from.s * f));
+    const at = (k: number): View => { const s = from.s * Math.pow(s1 / from.s, k); return { s, x: px - ((px - from.x) * s) / from.s, y: py - ((py - from.y) * s) / from.s }; };
+    if (smooth) glideTo(at, 200); else { stopGlide(); setView(at(1)); }
+  };
+  const actual = () => zoom(1 / viewRef.current.s);
   const fit = () => {
     const boxes = [...pos.values()];
-    if (!boxes.length) { setView({ x: 40, y: 40, s: 1 }); return; }
-    const r = stage.current!.getBoundingClientRect();
-    const minX = Math.min(...boxes.map((i) => i.x)); const minY = Math.min(...boxes.map((i) => i.y));
-    const maxX = Math.max(...boxes.map((i) => i.x + i.w)); const maxY = Math.max(...boxes.map((i) => i.y + i.h));
-    const s = Math.max(0.15, Math.min(1.5, Math.min((r.width - 80) / (maxX - minX || 1), (r.height - 80) / (maxY - minY || 1))));
-    setView({ s, x: 40 - minX * s + (r.width - 80 - (maxX - minX) * s) / 2, y: 40 - minY * s });
+    const from = { ...viewRef.current };
+    let to: View = { x: 40, y: 40, s: 1 };
+    if (boxes.length) {
+      const r = stage.current!.getBoundingClientRect();
+      const minX = Math.min(...boxes.map((i) => i.x)); const minY = Math.min(...boxes.map((i) => i.y));
+      const maxX = Math.max(...boxes.map((i) => i.x + i.w)); const maxY = Math.max(...boxes.map((i) => i.y + i.h));
+      const s = Math.max(0.15, Math.min(1.5, Math.min((r.width - 80) / (maxX - minX || 1), (r.height - 80) / (maxY - minY || 1))));
+      to = { s, x: 40 - minX * s + (r.width - 80 - (maxX - minX) * s) / 2, y: 40 - minY * s };
+    }
+    glideTo((k) => ({ s: from.s * Math.pow(to.s / from.s, k), x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }), 320);
   };
   const openMenu = (cx: number, cy: number, cardId: number | null) => {
     if (cardId != null && !sel.includes(cardId)) setSel([cardId]);
@@ -503,15 +858,15 @@ export function MoodboardPage() {
       if (tool) { e.preventDefault(); void applyTool(tool.id, { x: at.x - 20, y: at.y - 20 }); return; }
       if (k === 'f') { e.preventDefault(); fit(); return; }
       if (k === '1') { e.preventDefault(); actual(); return; }
-      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoom(1.2); return; }
-      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoom(1 / 1.2); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoom(1.25); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoom(1 / 1.25); return; }
       if (e.key === 'Tab' && itemsRef.current.length) {
         e.preventDefault(); const xs = [...itemsRef.current].filter((x) => pos.has(x.id)).sort((a, b) => pos.get(a.id)!.y - pos.get(b.id)!.y || pos.get(a.id)!.x - pos.get(b.id)!.x);
         const i = one ? xs.findIndex((x) => x.id === one.id) : -1; const n = xs[(i + (e.shiftKey ? -1 : 1) + xs.length) % xs.length]; if (n) setSel([n.id]); return;
       }
       if (e.key === 'Escape' && list.length) { e.preventDefault(); setSel([]); return; }
       if (!list.length) return;
-      if (e.key === 'Enter' && one && !['image', 'line'].includes(one.kind)) { e.preventDefault(); if (one.kind === 'board' && one.data.board_id) openBoard(one); else editText(one); return; }
+      if (e.key === 'Enter' && one && one.kind !== 'line' && !(one.kind === 'image' && !one.data.caption)) { e.preventDefault(); if (one.kind === 'board' && one.data.board_id) openBoard(one); else editText(one); return; }
       if (e.key === ']') { e.preventDefault(); toFront(); return; }
       if (e.key === '[') { e.preventDefault(); toBack(); return; }
       const d = e.shiftKey ? 50 : 10;
@@ -534,10 +889,14 @@ export function MoodboardPage() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  // ── Pointer: pan, move, resize, line ends and bends, joining cards. Moves are applied once per screen frame.
+  const panTrail = useRef<{ t: number; x: number; y: number }[]>([]);
+  const moveFrame = useRef(0); const lastMove = useRef<{ x: number; y: number } | null>(null);
   function down(e: React.PointerEvent, mode: Drag['mode'], it?: Item) {
     if (e.button !== 0) return;
     if (mode !== 'pan') e.stopPropagation();
-    if (mode === 'pan' && (e.target as HTMLElement).closest('.mb-card, .mb-line')) return;
+    if (mode === 'pan' && (e.target as HTMLElement).closest('.mb-card, .mb-line, .mb-joint')) return;
+    stopGlide();
     setMenu(null);
     if (drawing != null && it?.id !== drawing) setDrawing(null);
     if (document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
@@ -545,11 +904,11 @@ export function MoodboardPage() {
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const multi = e.shiftKey || e.ctrlKey || e.metaKey;
     let group = sel;
-    if (it) {
+    if (it && mode !== 'connect') {
       if (multi && mode === 'move') group = sel.includes(it.id) ? sel.filter((x) => x !== it.id) : [...sel, it.id];
       else if (!sel.includes(it.id)) group = [it.id];
       setSel(group);
-    } else if (!multi) { group = []; setSel([]); }
+    } else if (!it && !multi) { group = []; setSel([]); }
     const origins = new Map<number, { x: number; y: number }>();
     if (mode === 'move' && it) {
       const chosen = itemsRef.current.filter((x) => group.includes(x.id) || x.id === it.id);
@@ -557,43 +916,111 @@ export function MoodboardPage() {
       for (const x of chosen) { if (x.parent_id != null && ids.has(x.parent_id)) continue; const b = pos.get(x.id); origins.set(x.id, x.kind === 'line' ? { x: x.x, y: x.y } : { x: b?.x ?? x.x, y: b?.y ?? x.y }); }
     }
     const b = it ? pos.get(it.id) : undefined;
-    drag.current = { mode, id: it?.id, sx: e.clientX, sy: e.clientY, ox: mode === 'pan' ? view.x : it ? it.x : 0, oy: mode === 'pan' ? view.y : it ? it.y : 0, ow: b?.w ?? it?.w, oh: it?.h,
-      ex: it ? it.x + (it.data.dx ?? 0) : 0, ey: it ? it.y + (it.data.dy ?? 0) : 0, origins };
+    const g = it?.kind === 'line' ? lines.get(it.id) : undefined;
+    const v = viewRef.current;
+    drag.current = { mode, id: it?.id, sx: e.clientX, sy: e.clientY, ox: mode === 'pan' ? v.x : it ? it.x : 0, oy: mode === 'pan' ? v.y : it ? it.y : 0, ow: b?.w ?? it?.w, oh: it?.h,
+      ex: g ? g.x2 : it ? it.x + (it.data.dx ?? 0) : 0, ey: g ? g.y2 : it ? it.y + (it.data.dy ?? 0) : 0, origins };
+    if (mode === 'pan') panTrail.current = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
     if (it && !multi && mode === 'move' && it.parent_id == null) { const top = Math.max(0, ...items.map((x) => x.z)); if (it.z < top) void patch(it, { z: top + 1 }); }
   }
-  function move(e: React.PointerEvent) {
-    if (stage.current) pointer.current = toBoard(e.clientX, e.clientY);
+  /** One frame's worth of pointer movement. */
+  function apply(cx: number, cy: number) {
     const d = drag.current; if (!d) return;
-    const dx = e.clientX - d.sx; const dy = e.clientY - d.sy;
-    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    const s = viewRef.current.s;
+    const dx = cx - d.sx; const dy = cy - d.sy;
+    const p = toBoard(cx, cy);
     if (!d.moved && d.mode === 'move') {
       // Cards leave their column as soon as they move; they keep the place and width they were drawn with.
       const out = [...(d.origins?.keys() || [])].filter((k) => itemsRef.current.find((x) => x.id === k)?.parent_id != null);
       if (out.length) {
-        setLoose((s) => new Set([...s, ...out]));
+        setLoose((st) => new Set([...st, ...out]));
         setItems((xs) => xs.map((x) => (out.includes(x.id) ? { ...x, w: posRef.current.get(x.id)?.w ?? x.w } : x)));
       }
+      if ((d.origins?.size || 0) <= 24) setDragging(new Set(d.origins?.keys())); // the lift shows on a few cards; a big group just moves
     }
     d.moved = true;
-    const p = pointer.current!;
-    if (d.mode === 'pan') setView((v) => ({ ...v, x: d.ox + dx, y: d.oy + dy }));
-    else if (d.mode === 'move') {
-      setItems((xs) => xs.map((x) => { const o = d.origins?.get(x.id); return o ? { ...x, x: o.x + dx / view.s, y: o.y + dy / view.s } : x; }));
+    if (d.mode === 'move') {
+      setItems((xs) => xs.map((x) => { const o = d.origins?.get(x.id); return o ? { ...x, x: o.x + dx / s, y: o.y + dy / s } : x; }));
       const movable = [...(d.origins?.keys() || [])].every((k) => !['column', 'line'].includes(itemsRef.current.find((x) => x.id === k)?.kind || ''));
       const col = movable ? columnAt(p, new Set(d.origins?.keys()))?.id ?? null : null;
-      dropRef.current = col; setDropCol(col);
-    } else if (d.mode === 'size') setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, w: x.parent_id != null ? x.w : Math.max(60, (d.ow ?? x.w) + dx / view.s), h: Math.max(x.kind === 'heading' ? 36 : 50, (d.oh ?? x.h) + dy / view.s) })));
-    else if (d.mode === 'end') setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, data: { ...x.data, dx: p.x - x.x, dy: p.y - x.y } })));
-    else if (d.mode === 'start') setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, x: p.x, y: p.y, data: { ...x.data, dx: d.ex! - p.x, dy: d.ey! - p.y } })));
+      if (col !== dropRef.current) { dropRef.current = col; setDropCol(col); }
+    } else if (d.mode === 'size') setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, w: x.parent_id != null ? x.w : Math.max(60, (d.ow ?? x.w) + dx / s), h: Math.max(x.kind === 'heading' ? 36 : 50, (d.oh ?? x.h) + dy / s) })));
+    else if (d.mode === 'start' || d.mode === 'end' || d.mode === 'connect') {
+      const t = cardAt(p, d.mode === 'connect' ? d.id ?? null : null);
+      const own = itemsRef.current.find((x) => x.id === d.id);
+      const other = own?.kind === 'line' ? (d.mode === 'start' ? own.data.to : own.data.from) : d.id;
+      const tid = t && t.id !== other ? t.id : null;
+      if (tid !== linkRef.current) { linkRef.current = tid; setLinkTarget(tid); }
+      if (d.mode === 'connect') setWire({ from: d.id!, x: p.x, y: p.y });
+      else if (d.mode === 'end') setItems((xs) => xs.map((x) => { if (x.id !== d.id) return x; const { to: _t, ...rest } = x.data; void _t; return { ...x, data: { ...rest, dx: p.x - x.x, dy: p.y - x.y } }; }));
+      else setItems((xs) => xs.map((x) => { if (x.id !== d.id) return x; const { from: _f, ...rest } = x.data; void _f; return { ...x, x: p.x, y: p.y, data: { ...rest, dx: d.ex! - p.x, dy: d.ey! - p.y } }; }));
+    } else if (d.mode === 'bend') {
+      const g = linesRef.current.get(d.id!); if (!g) return;
+      const m = { x: (g.x1 + g.x2) / 2, y: (g.y1 + g.y2) / 2 };
+      let bend = Math.round((p.x - m.x) * g.nx + (p.y - m.y) * g.ny);
+      if (Math.abs(bend) < 8) bend = 0; // snaps straight
+      setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, data: { ...x.data, bend } })));
+    }
+  }
+  function move(e: React.PointerEvent) {
+    if (stage.current) pointer.current = toBoard(e.clientX, e.clientY);
+    const d = drag.current; if (!d) return;
+    if (!d.moved && Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) < 3) return;
+    if (d.mode === 'pan') {
+      d.moved = true;
+      const trail = panTrail.current; trail.push({ t: performance.now(), x: e.clientX, y: e.clientY }); if (trail.length > 6) trail.shift();
+      setView((v) => ({ ...v, x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }));
+      return;
+    }
+    lastMove.current = { x: e.clientX, y: e.clientY };
+    if (!moveFrame.current) moveFrame.current = requestAnimationFrame(() => { moveFrame.current = 0; const m = lastMove.current; if (m) apply(m.x, m.y); });
+  }
+  /** A flung pan keeps going and slows to a stop. */
+  function coast() {
+    const tr = panTrail.current; panTrail.current = [];
+    if (reducedMotion() || tr.length < 2) return;
+    const a = tr[0]; const b = tr[tr.length - 1]; const dt = b.t - a.t;
+    if (dt <= 0 || performance.now() - b.t > 60) return;
+    let vx = (b.x - a.x) / dt; let vy = (b.y - a.y) / dt;
+    const sp = Math.hypot(vx, vy);
+    if (sp < 0.35) return;
+    if (sp > 2.5) { vx *= 2.5 / sp; vy *= 2.5 / sp; } // a hard fling coasts, it does not fly off
+    let last = performance.now();
+    const step = (t: number) => {
+      const ms = Math.min(40, t - last); last = t;
+      const f = Math.pow(0.92, ms / 16.7); vx *= f; vy *= f;
+      setView((v) => ({ ...v, x: v.x + vx * ms, y: v.y + vy * ms }));
+      glide.current = Math.hypot(vx, vy) > 0.05 ? requestAnimationFrame(step) : 0;
+    };
+    stopGlide(); glide.current = requestAnimationFrame(step);
   }
   function up() {
+    if (moveFrame.current) { cancelAnimationFrame(moveFrame.current); moveFrame.current = 0; const m = lastMove.current; if (m) flushSync(() => apply(m.x, m.y)); }
+    lastMove.current = null;
     const d = drag.current; drag.current = null;
     const target = dropRef.current; dropRef.current = null; setDropCol(null);
-    if (!d || d.mode === 'pan') return;
+    const joinTo = linkRef.current; linkRef.current = null; setLinkTarget(null); setWire(null);
+    if (dragging.size) setDragging(new Set());
+    if (!d) return;
+    if (d.mode === 'pan') { if (d.moved) coast(); return; }
     if (!d.moved) { setLoose(new Set()); return; }
     const it = itemsRef.current.find((x) => x.id === d.id);
     if (d.mode === 'size') { if (it) void patch(it, { w: Math.round(it.w), h: Math.round(it.h) }); return; }
-    if (d.mode === 'start' || d.mode === 'end') { if (it) void patch(it, { x: Math.round(it.x), y: Math.round(it.y), data: { ...it.data, dx: Math.round(it.data.dx ?? 0), dy: Math.round(it.data.dy ?? 0) } }); return; }
+    if (d.mode === 'bend') { if (it) void patch(it, { data: { ...it.data, bend: Math.round(it.data.bend || 0) } }); return; }
+    if (d.mode === 'connect') {
+      const src = posRef.current.get(d.id!); const p = pointer.current; if (!src || !p) return;
+      const to = joinTo != null ? posRef.current.get(joinTo) : undefined;
+      const a = edgePoint(src, to ? centre(to) : p); const b = to ? edgePoint(to, centre(src)) : p;
+      void add({ kind: 'line', x: Math.round(a.x), y: Math.round(a.y), w: 20, h: 20, color: null, data: { dx: Math.round(b.x - a.x), dy: Math.round(b.y - a.y), arrow: true, from: d.id, ...(joinTo != null ? { to: joinTo } : null) } });
+      return;
+    }
+    if (d.mode === 'start' || d.mode === 'end') {
+      if (!it) return;
+      const key = d.mode === 'start' ? 'from' : 'to';
+      const n = lineNow(it);
+      void patch(it, { x: n.x, y: n.y, data: { ...n.data, ...(joinTo != null ? { [key]: joinTo } : null) } });
+      return;
+    }
     const moved = itemsRef.current.filter((x) => d.origins?.has(x.id));
     setLoose(new Set());
     if (target != null) {
@@ -614,6 +1041,19 @@ export function MoodboardPage() {
       else if (Math.round(x.x) !== Math.round(o.x) || Math.round(x.y) !== Math.round(o.y)) void patch(x, { x: Math.round(x.x), y: Math.round(x.y) });
     }
   }
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault(); setMenu(null); stopGlide();
+    const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * px * 0.0022), e.clientX, e.clientY, false);
+    else setView((v) => ({ ...v, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX) * px, y: v.y - (e.shiftKey ? 0 : e.deltaY) * px }));
+  };
+  const wheelRef = useRef(onWheel); wheelRef.current = onWheel;
+  useEffect(() => { // a non-passive listener, so Ctrl + scroll zooms the board and never the page
+    const el = stage.current; if (!el) return;
+    const h = (e: WheelEvent) => wheelRef.current(e);
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  }, [board]);
 
   // Sketch: strokes drawn with the pointer while the sketch is open for drawing (smoothed, saved stroke by stroke).
   const sketchPoint = (e: React.PointerEvent, it: Item) => {
@@ -653,106 +1093,42 @@ export function MoodboardPage() {
     try { await saveAll(); await api.del(`/moodboards/${board.id}`); dataChanged(); toast(`Board “${board.title}” deleted`, 'ok'); navigate('/moodboard'); } catch (e) { toast((e as Error).message, 'error'); }
   }
 
+  const ctx = useRef<CardCtx>(null as unknown as CardCtx);
+  ctx.current = {
+    sel, setSel, later, flush, patch, down, removeMany: (l) => void removeMany(l), openBoard, setDrawing, drawDown, drawMove, drawUp, undoStroke, setPen, toast, tableAdd,
+    linkBoard: async (it) => { const b = await makeBoard(null, toast); if (b) { await loadBoards(); void patch(it, { data: { board_id: b.id } }); } },
+  };
+
   if (error) return <div className="page"><div className="alert">{error}</div><Link to="/moodboard" className="btn mt-4">All boards</Link></div>;
   if (!board) return <div className="page"><div className="skeleton" style={{ height: 400 }} /></div>;
   const list = items.filter((x) => sel.includes(x.id));
   const selected = list.length === 1 ? list[0] : null;
-  const tintable = list.filter((x) => x.kind === 'note' || x.kind === 'column' || x.kind === 'line');
+  const tintable = list.filter((x) => TINTABLE.includes(x.kind));
+  const lineSel = list.filter((x) => x.kind === 'line');
+  const tableSel = list.filter((x) => x.kind === 'table');
+  const todoSel = list.filter((x) => x.kind === 'todo');
+  const picSel = list.filter((x) => x.kind === 'image');
+  const drawItem = drawing != null ? items.find((x) => x.id === drawing) || null : null;
   const freeCount = boards.filter((b) => FREE.includes(b.context_type)).length;
   const isFree = FREE.includes(board.context_type);
-  const boardName = (bid?: number | null) => boards.find((b) => b.id === bid);
-  const zOf = (it: Item) => (it.parent_id != null && !loose.has(it.id) ? (items.find((c) => c.id === it.parent_id)?.z ?? 0) + 1 : it.z) + (loose.has(it.id) ? 100000 : 0);
-  const auto = (it: Item) => !it.text && sel.length === 1 && sel[0] === it.id;
-
-  const body = (it: Item) => {
-    const todo = (xs: Todo[]) => later(it.id, { data: { ...it.data, items: xs } });
-    const focusTask = (n: number) => window.setTimeout(() => { const l = document.querySelectorAll(`[data-card="${it.id}"] .mb-todo-t`); (l[n < 0 ? l.length - 1 : Math.min(n, l.length - 1)] as HTMLInputElement | undefined)?.focus(); }, 0);
-    switch (it.kind) {
-      case 'note': return <textarea className="mb-text" defaultValue={it.text || ''} placeholder={it.color === 'clear' ? 'Write text…' : 'Write an idea…'} aria-label={it.color === 'clear' ? 'Text' : 'Idea'}
-        onFocus={() => setSel([it.id])} onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} autoFocus={auto(it)} />;
-      case 'heading': return <textarea className="mb-text mb-heading" defaultValue={it.text || ''} placeholder="Heading" aria-label="Heading" rows={1}
-        onFocus={() => setSel([it.id])} onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} autoFocus={auto(it)} />;
-      case 'image': return it.image_src ? <img src={it.image_src} alt={it.text || 'Picture'} draggable={false} /> : null;
-      case 'link': return it.url ? <div className="mb-link">
-        <div className="mb-link-top"><Icon name="link" size={14} /><span className="mb-host">{host(it.url)}</span></div>
-        <a href={it.url} target="_blank" rel="noreferrer noopener" title={it.url}>{it.url}</a>
-        <textarea className="mb-text small" defaultValue={it.text || ''} placeholder="Why it matters…" aria-label="Note about the link" onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} /></div> : null;
-      case 'todo': {
-        const xs = it.data.items || []; const done = xs.filter((x) => x.done).length;
-        return <div className="mb-todo">
-          <div className="mb-todo-head">
-            <input className="mb-todo-title" defaultValue={it.text || ''} placeholder="To-do list" aria-label="To-do list title" onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} />
-            {xs.length > 0 && <span className="faint num">{done}/{xs.length}</span>}
-          </div>
-          {xs.length > 0 && <div className="mb-todo-bar" aria-hidden><span style={{ width: `${(done / xs.length) * 100}%` }} /></div>}
-          <ul>{xs.map((x, i) => (
-            <li key={i} className={x.done ? 'done' : ''}>
-              <input type="checkbox" checked={x.done} aria-label={`Done: ${x.t || 'task'}`} onChange={() => patch(it, { data: { ...it.data, items: xs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) } })} />
-              <input className="mb-todo-t" value={x.t} placeholder="Task" aria-label={`Task ${i + 1}`} autoFocus={i === xs.length - 1 && !x.t && sel[0] === it.id && sel.length === 1}
-                onChange={(e) => todo(xs.map((y, j) => (j === i ? { ...y, t: e.target.value } : y)))} onBlur={() => flush(it.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') { e.preventDefault(); const n = [...xs]; n.splice(i + 1, 0, { t: '', done: false }); todo(n); focusTask(i + 1); }
-                  else if (e.key === 'Backspace' && !x.t && xs.length > 1) { e.preventDefault(); todo(xs.filter((_, j) => j !== i)); focusTask(i - 1); }
-                  else if (e.key === 'ArrowDown') { e.preventDefault(); focusTask(i + 1); }
-                  else if (e.key === 'ArrowUp' && i > 0) { e.preventDefault(); focusTask(i - 1); }
-                  else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); patch(it, { data: { ...it.data, items: xs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) } }); }
-                }} />
-            </li>))}</ul>
-          <button type="button" className="linkbtn mb-todo-add" onClick={() => { todo([...xs, { t: '', done: false }]); focusTask(-1); }}>+ Add a task</button>
-        </div>;
-      }
-      case 'column': {
-        const n = (kids.get(it.id) || []).length;
-        return <div className="mb-col-head"><input defaultValue={it.text || ''} placeholder="Column" aria-label="Column title" onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} autoFocus={auto(it)} />
-          <span className="faint num" title={`${n} card${n === 1 ? '' : 's'}`}>{n}</span>{n === 0 && <div className="mb-col-empty">Drag cards here</div>}</div>;
-      }
-      case 'board': {
-        const target = boardName(it.data.board_id);
-        if (it.data.board_id && !target && boards.length) return <div className="mb-board pick"><Icon name="boards" size={26} /><span className="faint">The linked board was deleted.</span><button type="button" className="linkbtn" onClick={() => patch(it, { data: { board_id: null } })}>Link another board</button></div>;
-        return target ? (
-          <button type="button" className="mb-board" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); openBoard(it); } }} title="Double-click to open">
-            <Icon name="boards" size={30} /><span className="t">{target.title}</span><span className="faint" style={{ fontSize: 12 }}>{target.items} card{target.items === 1 ? '' : 's'} · double-click to open</span>
-          </button>
-        ) : (
-          <div className="mb-board pick">
-            <Icon name="boards" size={26} />
-            <select className="select" value="" aria-label="Board to open from this card" onChange={(e) => { if (e.target.value) void patch(it, { data: { board_id: Number(e.target.value) } }); }}>
-              <option value="">Choose a board…</option>
-              {boards.filter((b) => b.id !== board.id).map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
-            </select>
-            <button type="button" className="linkbtn" disabled={freeCount >= BOARD_LIMIT} title={freeCount >= BOARD_LIMIT ? `All ${BOARD_LIMIT} infinite boards are in use` : undefined}
-              onClick={async () => { const b = await makeBoard(null, toast); if (b) { await loadBoards(); void patch(it, { data: { board_id: b.id } }); } }}>or make a new board</button>
-          </div>
-        );
-      }
-      case 'swatch': return <div className="mb-swatch">
-        <label className="chip" style={{ background: it.color || '#8a3ffc' }} title="Change the colour"><input type="color" value={it.color || '#8a3ffc'} aria-label="Swatch colour" onChange={(e) => later(it.id, { color: e.target.value })} onBlur={() => flush(it.id)} /></label>
-        <input className="mb-sw-name" defaultValue={it.text || ''} placeholder="Name" aria-label="Colour name" onChange={(e) => later(it.id, { text: e.target.value })} onBlur={() => flush(it.id)} />
-        <button type="button" className="mb-hex num" title="Copy the colour code" onClick={() => { void navigator.clipboard.writeText((it.color || '').toUpperCase()).then(() => toast(`${(it.color || '').toUpperCase()} copied`, 'ok')).catch(() => toast('Could not copy the colour code', 'error')); }}>{(it.color || '').toUpperCase()}</button>
-      </div>;
-      case 'sketch': {
-        const on = drawing === it.id;
-        return <>
-          <svg className={`mb-sketch ${on ? 'on' : ''}`} viewBox={`0 0 ${it.data.vw || 320} ${it.data.vh || 240}`} preserveAspectRatio="none" role="img" aria-label={on ? 'Sketch: drawing' : 'Sketch'}
-            onPointerDown={(e) => drawDown(e, it)} onPointerMove={(e) => drawMove(e, it)} onPointerUp={() => drawUp(it)} onPointerCancel={() => drawUp(it)}>
-            {(it.data.paths || []).map((p, i) => <path key={i} d={p.d} stroke={p.c} strokeWidth={p.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
-            {on && live && <path d={live} stroke={pen.c} strokeWidth={pen.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
-          </svg>
-          {!on && !(it.data.paths || []).length && <div className="mb-sketch-hint">Double-click to draw</div>}
-          {on && <div className="mb-pen" onPointerDown={(e) => e.stopPropagation()} role="toolbar" aria-label="Pen">
-            {PENS.map((c) => <button key={c} type="button" className={`mb-pen-c ${pen.c === c ? 'on' : ''}`} style={{ background: c }} aria-label={`Pen colour ${c}`} aria-pressed={pen.c === c} onClick={() => setPen((p) => ({ ...p, c }))} />)}
-            <span className="tmr-sep" />
-            {[2, 4, 8].map((w) => <button key={w} type="button" className={`mb-pen-w ${pen.w === w ? 'on' : ''}`} aria-label={`Pen size ${w}`} aria-pressed={pen.w === w} onClick={() => setPen((p) => ({ ...p, w }))}><span style={{ width: w + 2, height: w + 2 }} /></button>)}
-            <span className="tmr-sep" />
-            <button type="button" className="linkbtn" onClick={() => undoStroke(it)} disabled={!(it.data.paths || []).length} title="Undo the last stroke (Ctrl+Z)">Undo</button>
-            <button type="button" className="linkbtn" onClick={() => { if ((it.data.paths || []).length && window.confirm('Clear the whole sketch?')) void patch(it, { data: { ...it.data, paths: [] } }); }} disabled={!(it.data.paths || []).length}>Clear</button>
-            <button type="button" className="btn btn-sm btn-primary" onClick={() => setDrawing(null)}>Done</button>
-          </div>}
-        </>;
-      }
-      default: return null;
-    }
-  };
+  const zOf = (it: Item) => zAt(it) + (loose.has(it.id) ? 100000 : 0);
+  const lw = lineSel.length ? lineSel[0].data.width ?? 2.5 : 2.5;
+  const ld = lineSel.length ? lineSel[0].data.dash || 'solid' : 'solid';
+  const joint = selected && selected.kind !== 'line' && !drag.current ? pos.get(selected.id) : undefined;
+  const wireGeo = wire ? (() => { const src = pos.get(wire.from); if (!src) return null; const to = linkTarget != null ? pos.get(linkTarget) : undefined; const a = edgePoint(src, to ? centre(to) : wire); const b = to ? edgePoint(to, centre(src)) : wire; return { a, b }; })() : null;
+  const extra: { label: string; fn: () => unknown; icon?: string }[] = [];
+  if (lineSel.length) extra.push(
+    { label: lineSel.every((l) => l.data.arrow) ? 'No arrow head at the end' : 'Arrow head at the end', fn: () => lineSet({ arrow: !lineSel.every((l) => l.data.arrow) }), icon: 'arrow' },
+    { label: lineSel.every((l) => l.data.start) ? 'No arrow head at the start' : 'Arrow head at the start', fn: () => lineSet({ start: !lineSel.every((l) => l.data.start) }) },
+    { label: 'Solid line', fn: () => lineSet({ dash: undefined }) }, { label: 'Dashed line', fn: () => lineSet({ dash: 'dash' }) }, { label: 'Dotted line', fn: () => lineSet({ dash: 'dot' }) },
+    ...(lineSel.some((l) => l.data.bend) ? [{ label: 'Straighten', fn: () => lineSet({ bend: 0 }) }] : []));
+  if (tableSel.length) extra.push({ label: 'Add a row', fn: () => tableOp('row'), icon: 'plus' }, { label: 'Add a column', fn: () => tableOp('col'), icon: 'plus' },
+    { label: 'Remove the last row', fn: () => tableOp('row-') }, { label: 'Remove the last column', fn: () => tableOp('col-') },
+    { label: tableSel.every((t) => t.data.head !== false) ? 'Plain first row' : 'Header row', fn: () => tableOp('head'), icon: 'table' });
+  if (todoSel.length) extra.push({ label: todoSel.every((t) => t.data.hideDone) ? 'Show done tasks' : 'Hide done tasks', fn: () => todoOp('hide'), icon: 'todo' },
+    { label: 'Tick or untick every task', fn: () => todoOp('all') }, { label: 'Remove done tasks', fn: () => todoOp('clear') });
+  if (picSel.length) extra.push({ label: picSel.every((p) => p.data.caption) ? 'Hide the title' : 'Add a title underneath', fn: toggleCaption, icon: 'figure' });
+  if (selected?.kind === 'comment') extra.push({ label: selected.data.resolved ? 'Open the comment again' : 'Mark as resolved', fn: () => patch(selected, { data: { ...selected.data, resolved: !selected.data.resolved } }), icon: 'check' });
 
   return (
     <div className="page mb-page">
@@ -775,22 +1151,60 @@ export function MoodboardPage() {
             {save === 'saving' ? 'Saving…' : save === 'error' ? 'Not saved' : 'All changes saved'}
             {save === 'error' && <button className="linkbtn" onClick={() => saveAll(true)} style={{ marginLeft: 6 }}>Retry</button>}
           </span>
-          {list.length > 0 && (<>
-            <span className="tmr-sep" />
-            {list.length > 1 && <span className="faint num" style={{ fontSize: 12.5 }}>{list.length} selected</span>}
-            {tintable.length > 0 && <div className="mb-colors" role="radiogroup" aria-label="Card colour">{[...COLORS, ...(tintable.every((n) => n.kind === 'note') ? ['clear'] : [])].map((c) => (
-              <button key={c} role="radio" aria-checked={tintable.every((n) => n.color === c)} aria-label={c === 'clear' ? 'Text only (no background)' : c} title={c === 'clear' ? 'Text only' : c}
-                className={`mb-sw mb-c-${c} ${tintable.every((n) => n.color === c) ? 'on' : ''}`} onClick={() => { for (const n of tintable) void patch(n, { color: c }); }} />))}</div>}
-            <button className="btn btn-sm btn-ghost" onClick={() => removeMany(list)}><Icon name="trash" />Remove</button>
-          </>)}
           <span className="tmr-sep" />
-          <button className="icon-btn sm" onClick={() => zoom(1 / 1.2)} aria-label="Zoom out (−)">−</button>
+          <button className="icon-btn sm" onClick={() => zoom(1 / 1.25)} aria-label="Zoom out (−)">−</button>
           <button className="mb-zoom num linkbtn" onClick={actual} title="Actual size (1)">{Math.round(view.s * 100)}%</button>
-          <button className="icon-btn sm" onClick={() => zoom(1.2)} aria-label="Zoom in (+)">+</button>
+          <button className="icon-btn sm" onClick={() => zoom(1.25)} aria-label="Zoom in (+)">+</button>
           <button className="btn btn-sm" onClick={fit} title="Fit all cards (F)">Fit</button>
         </div>
       </div>
       <div className="mb-body">
+        {drawItem && (
+          <div className="mb-selbar mb-pen" role="toolbar" aria-label="Pen">
+            <span className="faint num">Drawing</span><span className="tmr-sep" />
+            {PENS.map((col) => <button key={col} type="button" className={`mb-pen-c ${pen.c === col ? 'on' : ''}`} style={{ background: col }} aria-label={`Pen colour ${col}`} aria-pressed={pen.c === col} onClick={() => setPen((p) => ({ ...p, c: col }))} />)}
+            <label className="mb-pen-c mb-pen-custom" title="Any colour" style={PENS.includes(pen.c) ? undefined : { background: pen.c }}><input type="color" value={pen.c} aria-label="Pen colour: any colour" onChange={(e) => { const v = e.target.value; setPen((p) => ({ ...p, c: v })); }} /></label>
+            <span className="tmr-sep" />
+            {[2, 4, 8].map((pw) => <button key={pw} type="button" className={`mb-pen-w ${pen.w === pw ? 'on' : ''}`} aria-label={`Pen size ${pw}`} aria-pressed={pen.w === pw} onClick={() => setPen((p) => ({ ...p, w: pw }))}><span style={{ width: pw + 2, height: pw + 2 }} /></button>)}
+            <span className="tmr-sep" />
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => undoStroke(drawItem)} disabled={!(drawItem.data.paths || []).length} title="Undo the last stroke (Ctrl+Z)">Undo</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { if ((drawItem.data.paths || []).length && window.confirm('Clear the whole sketch?')) void patch(drawItem, { data: { ...drawItem.data, paths: [] } }); }} disabled={!(drawItem.data.paths || []).length}>Clear</button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => setDrawing(null)}>Done</button>
+          </div>
+        )}
+        {list.length > 0 && !drawItem && (
+          <div className="mb-selbar" role="toolbar" aria-label="Chosen cards">
+            <span className="faint num">{list.length === 1 ? KIND_LABEL[list[0].kind] + (list[0].kind === 'image' && list[0].data.caption ? ' with title' : '') : `${list.length} selected`}</span>
+            {tintable.length > 0 && <><span className="tmr-sep" /><ColorChoice list={tintable} onPick={paint1} onAny={paintAny} onAnyDone={() => flush()} /></>}
+            {lineSel.length > 0 && <>
+              <span className="tmr-sep" />
+              <div className="mb-seg" role="radiogroup" aria-label="Line thickness">{LINE_WIDTHS.map((w) => <button key={w} type="button" role="radio" aria-checked={lw === w} aria-label={`Thickness ${w}`} title={`Thickness ${w}`} className={lw === w ? 'on' : ''} onClick={() => lineSet({ width: w })}><span style={{ height: w, width: 18 }} /></button>)}</div>
+              <div className="mb-seg" role="radiogroup" aria-label="Line style">{(['solid', 'dash', 'dot'] as const).map((k) => <button key={k} type="button" role="radio" aria-checked={ld === k} aria-label={k === 'solid' ? 'Solid' : k === 'dash' ? 'Dashed' : 'Dotted'} title={k === 'solid' ? 'Solid' : k === 'dash' ? 'Dashed' : 'Dotted'} className={ld === k ? 'on' : ''} onClick={() => lineSet({ dash: k === 'solid' ? undefined : k })}><svg width="22" height="8"><line x1="1" y1="4" x2="21" y2="4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeDasharray={k === 'dash' ? '6 4' : k === 'dot' ? '0.01 4' : undefined} /></svg></button>)}</div>
+              <div className="mb-seg" role="group" aria-label="Arrow heads">
+                <button type="button" aria-pressed={lineSel.every((l) => l.data.start)} className={lineSel.every((l) => l.data.start) ? 'on' : ''} title="Arrow head at the start" aria-label="Arrow head at the start" onClick={() => lineSet({ start: !lineSel.every((l) => l.data.start) })}>◂</button>
+                <button type="button" aria-pressed={lineSel.every((l) => l.data.arrow)} className={lineSel.every((l) => l.data.arrow) ? 'on' : ''} title="Arrow head at the end" aria-label="Arrow head at the end" onClick={() => lineSet({ arrow: !lineSel.every((l) => l.data.arrow) })}>▸</button>
+              </div>
+              {lineSel.some((l) => l.data.bend) && <button className="btn btn-sm btn-ghost" onClick={() => lineSet({ bend: 0 })}>Straighten</button>}
+            </>}
+            {tableSel.length > 0 && <>
+              <span className="tmr-sep" />
+              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('row')}><Icon name="plus" />Row</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('col')}><Icon name="plus" />Column</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('row-')} title="Remove the last row">− Row</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('col-')} title="Remove the last column">− Column</button>
+              <button className={`btn btn-sm btn-ghost ${tableSel.every((t) => t.data.head !== false) ? 'on' : ''}`} aria-pressed={tableSel.every((t) => t.data.head !== false)} onClick={() => tableOp('head')}>Header row</button>
+            </>}
+            {todoSel.length > 0 && <>
+              <span className="tmr-sep" />
+              <button className="btn btn-sm btn-ghost" aria-pressed={todoSel.every((t) => t.data.hideDone)} onClick={() => todoOp('hide')}>{todoSel.every((t) => t.data.hideDone) ? 'Show done' : 'Hide done'}</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => todoOp('all')}>Tick all</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => todoOp('clear')}>Remove done</button>
+            </>}
+            {picSel.length > 0 && <><span className="tmr-sep" /><button className="btn btn-sm btn-ghost" aria-pressed={picSel.every((p) => p.data.caption)} onClick={toggleCaption}><Icon name="figure" />{picSel.every((p) => p.data.caption) ? 'Hide title' : 'Add title'}</button></>}
+            <span className="tmr-sep" />
+            <button className="btn btn-sm btn-ghost" onClick={() => removeMany(list)}><Icon name="trash" />Remove</button>
+          </div>
+        )}
         <div className="mb-rail" role="toolbar" aria-orientation="vertical" aria-label="Tools: click to add, or drag onto the board">
           {TOOLS.map((t) => (
             <button key={t.id} type="button" className="mb-tool" aria-label={t.label} title={`${t.tip} (${t.key}). Click to add, or drag onto the board or into a column.`}
@@ -819,7 +1233,7 @@ export function MoodboardPage() {
           ))}
           <input ref={file} type="file" hidden multiple accept="image/*" onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; void addPictures(fs, fileAt.current || undefined); fileAt.current = null; }} />
         </div>
-        <div ref={stage} className={`mb-stage ${drawing != null ? 'drawing' : ''}`} tabIndex={0} aria-label={`Moodboard ${board.title}. Right-click for everything you can add. Double-click to add a note; paste pictures, links, text or cards.`}
+        <div ref={stage} className={`mb-stage ${drawing != null ? 'drawing' : ''} ${wire || linkTarget != null ? 'joining' : ''}`} tabIndex={0} aria-label={`Moodboard ${board.title}. Right-click for everything you can add. Double-click to add a note; paste pictures, links, text, tables or cards.`}
           style={{ backgroundPosition: `${view.x}px ${view.y}px`, backgroundSize: `${28 * view.s}px ${28 * view.s}px` }}
           onPointerDown={(e) => down(e, 'pan')} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
           onPointerLeave={() => { if (!drag.current) pointer.current = null; }}
@@ -828,8 +1242,7 @@ export function MoodboardPage() {
             if ((e.target as HTMLElement).closest('textarea, input, select')) return; // text inside a card gets the system's editing menu
             e.preventDefault(); openMenu(e.clientX, e.clientY, c ? Number(c.getAttribute('data-card')) : null);
           }}
-          onWheel={(e) => { setMenu(null); if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY); } else setView((v) => ({ ...v, x: v.x - (e.shiftKey ? e.deltaY : e.deltaX), y: v.y - (e.shiftKey ? 0 : e.deltaY) })); }}
-          onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('.mb-card, .mb-line')) { const p = toBoard(e.clientX, e.clientY); void applyTool('note', { x: p.x - 20, y: p.y - 20 }); } }}
+          onDoubleClick={(e) => { if (!(e.target as HTMLElement).closest('.mb-card, .mb-line, .mb-joint')) { const p = toBoard(e.clientX, e.clientY); void applyTool('note', { x: p.x - 20, y: p.y - 20 }); } }}
           onDragOver={(e) => {
             if (!e.dataTransfer.types.includes(TOOL_TYPE) && !e.dataTransfer.types.includes('Files')) return;
             e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
@@ -846,65 +1259,51 @@ export function MoodboardPage() {
             const url = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
             if (/^https?:\/\/\S+$/i.test(url.trim())) { e.preventDefault(); void add({ kind: 'link', url: url.trim(), ...p }); }
           }}>
-          <div className="mb-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+          <div ref={layer} className="mb-layer" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
             {items.map((it) => {
               const b = pos.get(it.id); if (!b) return null;
               if (it.kind === 'line') {
-                const dx = it.data.dx ?? 200; const dy = it.data.dy ?? 0; const pad = 14;
-                const x1 = it.x - b.x + pad; const y1 = it.y - b.y + pad; const x2 = x1 + dx; const y2 = y1 + dy;
-                const color = LINE_HEX[it.color || ''] || 'var(--text-2)';
-                const on = sel.includes(it.id);
-                return (
-                  <div key={it.id} data-card={it.id} className={`mb-line ${on ? 'sel' : ''}`} style={{ left: b.x - pad, top: b.y - pad, width: b.w + pad * 2, height: b.h + pad * 2, zIndex: it.z }}>
-                    <svg width={b.w + pad * 2} height={b.h + pad * 2} aria-label={it.data.arrow ? 'Arrow' : 'Line'} role="img">
-                      <defs><marker id={`ah${it.id}`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill={color} /></marker></defs>
-                      <line x1={x1} y1={y1} x2={x2} y2={y2} className="hit" onPointerDown={(e) => down(e, 'move', it)} />
-                      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={2.5} strokeLinecap="round" markerEnd={it.data.arrow ? `url(#ah${it.id})` : undefined} pointerEvents="none" />
-                    </svg>
-                    {on && <><span className="mb-end" style={{ left: x1 - 6, top: y1 - 6 }} onPointerDown={(e) => down(e, 'start', it)} aria-hidden /><span className="mb-end" style={{ left: x2 - 6, top: y2 - 6 }} onPointerDown={(e) => down(e, 'end', it)} aria-hidden /></>}
-                  </div>
-                );
+                const g = lines.get(it.id)!;
+                return <LineView key={it.id} it={it} x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} cx={g.cx} cy={g.cy} mx={g.mx} my={g.my} z={it.z} selected={sel.includes(it.id)}
+                  joinedA={it.data.from != null && pos.has(it.data.from)} joinedB={it.data.to != null && pos.has(it.data.to)} ctx={ctx} />;
               }
-              const inCol = it.parent_id != null && !loose.has(it.id);
-              const cls = ['mb-card', `k-${it.kind}`, `mb-c-${it.kind === 'swatch' ? 'none' : it.color || 'none'}`, sel.includes(it.id) ? 'sel' : '', inCol ? 'in-col' : '', loose.has(it.id) ? 'lifted' : '', dropCol === it.id ? 'drop' : '', drawing === it.id ? 'drawing' : ''].filter(Boolean).join(' ');
-              return (
-                <div key={it.id} data-card={it.id} className={cls} style={{ left: b.x, top: b.y, width: b.w, height: b.h, zIndex: zOf(it) }}
-                  onDoubleClick={(e) => { if (it.kind === 'sketch') { e.stopPropagation(); setDrawing(it.id); } else if (it.kind === 'board' && it.data.board_id) { e.stopPropagation(); openBoard(it); } }}
-                  onPointerDown={(e) => { if ((e.target as HTMLElement).closest('textarea, input, a, button, select, .mb-sketch.on, .mb-swatch .chip')) { if (!sel.includes(it.id)) setSel([it.id]); e.stopPropagation(); return; } down(e, 'move', it); }}>
-                  <div className="mb-grip" title="Drag to move">
-                    <button type="button" className="mb-x" aria-label="Remove card" onClick={() => void removeMany([it])}>×</button>
-                  </div>
-                  {body(it)}
-                  <span className="mb-size" onPointerDown={(e) => down(e, 'size', it)} aria-hidden />
-                </div>
-              );
+              const on = drawing === it.id;
+              return <CardView key={it.id} it={it} x={b.x} y={b.y} w={b.w} h={b.h} z={zOf(it)} selected={sel.includes(it.id)} sole={sel.length === 1 && sel[0] === it.id}
+                inCol={it.parent_id != null && !loose.has(it.id)} lifted={loose.has(it.id)} dragging={dragging.has(it.id)} drop={dropCol === it.id} target={linkTarget === it.id}
+                drawing={on} live={on ? live : ''} pen={on ? pen : null} kidCount={it.kind === 'column' ? (kids.get(it.id) || []).length : 0}
+                boards={it.kind === 'board' ? boards : NO_BOARDS} boardId={board.id} full={freeCount >= BOARD_LIMIT} ctx={ctx} />;
             })}
+            {wireGeo && <svg className="mb-wire" style={{ left: Math.min(wireGeo.a.x, wireGeo.b.x) - 20, top: Math.min(wireGeo.a.y, wireGeo.b.y) - 20 }} width={Math.abs(wireGeo.b.x - wireGeo.a.x) + 40} height={Math.abs(wireGeo.b.y - wireGeo.a.y) + 40} aria-hidden>
+              <line x1={wireGeo.a.x - Math.min(wireGeo.a.x, wireGeo.b.x) + 20} y1={wireGeo.a.y - Math.min(wireGeo.a.y, wireGeo.b.y) + 20} x2={wireGeo.b.x - Math.min(wireGeo.a.x, wireGeo.b.x) + 20} y2={wireGeo.b.y - Math.min(wireGeo.a.y, wireGeo.b.y) + 20} />
+            </svg>}
+            {joint && !wire && <button type="button" className="mb-joint" style={{ left: joint.x + joint.w + 8, top: joint.y + joint.h / 2 - 9, zIndex: 200000 }} title="Drag to another card to join them with a line" aria-label="Join to another card with a line"
+              onPointerDown={(e) => down(e, 'connect', selected!)}><Icon name="connect" size={12} /></button>}
           </div>
-          {items.length === 0 && <div className="mb-empty">Click or drag a tool from the left onto the board. Right-click anywhere for more, or double-click to write a note. Paste or drop pictures, links and copied cards. Drag the background to move; Ctrl + scroll to zoom.</div>}
+          {items.length === 0 && <div className="mb-empty">Click or drag a tool from the left onto the board. Right-click anywhere for more, or double-click to write a note. Paste or drop pictures, links, spreadsheet cells and copied cards. Drag the background to move; Ctrl + scroll to zoom.</div>}
         </div>
       </div>
       {ghost && (() => { const t = TOOLS.find((x) => x.id === ghost.tool)!; const pre = PRESETS[ghost.tool as keyof typeof PRESETS]; const sc = view.s;
         return <div className={`mb-ghost k-${ghost.tool}`} aria-hidden style={{ left: ghost.x - 20 * sc, top: ghost.y - 20 * sc, width: (pre?.w ?? 240) * sc, height: (ghost.tool === 'line' ? 24 : pre?.h ?? 160) * sc }}><Icon name={t.icon} size={22} /><span>{t.label}</span></div>; })()}
       {binOpen && <RemovedPanel boardId={board.id} onClose={() => setBinOpen(false)} onRestored={(ids) => { void reload().then(() => setSel(ids)); }} />}
       {menu && <BoardMenu menu={menu} close={() => { setMenu(null); stage.current?.focus({ preventScroll: true }); }} count={list.length} card={menu.card != null ? items.find((x) => x.id === menu.card) || null : null}
-        tintable={tintable} actions={{
+        tintable={tintable} extra={extra} actions={{
           tool: (t: ToolId) => applyTool(t, menu.at, true),
           paste: () => { pasteAt.current = menu.at; native('paste'); }, copy: () => native('copy'), cut: () => native('cut'), duplicate,
           front: toFront, back: toBack, remove: () => removeMany(list), edit: () => selected && editText(selected),
           open: () => { const it = menu.card != null ? items.find((x) => x.id === menu.card) : null; if (!it) return; if (it.kind === 'board') { openBoard(it); return; } if (it.url) { if (desktop) void desktop.openExternal(it.url); else window.open(it.url, '_blank', 'noopener'); } },
           copyLink: () => { const u = menu.card != null ? items.find((x) => x.id === menu.card)?.url : null; if (u) void navigator.clipboard.writeText(u).then(() => toast('Link address copied', 'ok')).catch(() => toast('Could not copy the link', 'error')); },
-          arrow: () => { if (selected?.kind === 'line') void patch(selected, { data: { ...selected.data, arrow: !selected.data.arrow } }); },
           takeOut: () => { for (const it of list.filter((x) => x.parent_id != null)) takeOut(it); },
           relink: () => { if (selected?.kind === 'board') void patch(selected, { data: { board_id: null } }); },
-          color: (c: string) => { for (const n of tintable) void patch(n, { color: c }); },
+          color: paint1, colorAny: paintAny, colorDone: () => flush(),
           all: () => setSel(items.map((x) => x.id)), fit, actual, save: () => saveAll(true),
         }} />}
     </div>
   );
 }
+const NO_BOARDS: Board[] = [];
 
-const KIND_LABEL: Record<Kind, string> = { note: 'Note', image: 'Picture', link: 'Link', heading: 'Heading', todo: 'To-do list', column: 'Column', board: 'Board link', swatch: 'Colour', line: 'Line', sketch: 'Sketch' };
-const KIND_ICON: Record<Kind, string> = { note: 'note', image: 'image', link: 'link', heading: 'heading', todo: 'todo', column: 'column', board: 'boards', swatch: 'swatch', line: 'arrow', sketch: 'pen' };
+const KIND_LABEL: Record<Kind, string> = { note: 'Note', image: 'Picture', link: 'Link', heading: 'Heading', todo: 'To-do list', column: 'Column', board: 'Board link', swatch: 'Colour', line: 'Line', sketch: 'Sketch', table: 'Table', comment: 'Comment' };
+const KIND_ICON: Record<Kind, string> = { note: 'note', image: 'image', link: 'link', heading: 'heading', todo: 'todo', column: 'column', board: 'boards', swatch: 'swatch', line: 'arrow', sketch: 'pen', table: 'table', comment: 'comment' };
 
 /** Every card removed from this board, newest first, each one ready to bring back where it was. Nothing removed is lost. */
 function RemovedPanel({ boardId, onClose, onRestored }: { boardId: number; onClose: () => void; onRestored: (ids: number[]) => void }) {
@@ -915,7 +1314,7 @@ function RemovedPanel({ boardId, onClose, onRestored }: { boardId: number; onClo
   useEffect(() => { void load(); }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
   const say = (it: Item) => {
     const k = it.kind === 'note' && it.color === 'clear' ? 'Text' : KIND_LABEL[it.kind];
-    const words = it.kind === 'todo' ? [it.text, ...(it.data.items || []).map((i) => i.t)].filter(Boolean).join(' · ') : it.kind === 'swatch' ? [it.text, it.color?.toUpperCase()].filter(Boolean).join(' ') : it.kind === 'sketch' ? `${(it.data.paths || []).length} strokes` : it.text || it.url || '';
+    const words = it.kind === 'todo' ? [it.text, ...(it.data.items || []).map((i) => i.t)].filter(Boolean).join(' · ') : it.kind === 'table' ? [it.text, ...(it.data.rows || []).flat()].filter(Boolean).join(' · ') : it.kind === 'swatch' ? [it.text, it.color?.toUpperCase()].filter(Boolean).join(' ') : it.kind === 'sketch' ? `${(it.data.paths || []).length} strokes` : it.text || it.url || '';
     return { k, words };
   };
   const shown = (list || []).filter((it) => !q || JSON.stringify([it.text, it.url, it.data]).toLowerCase().includes(q.toLowerCase()));
@@ -954,10 +1353,10 @@ function MenuItem({ label, keys, fn, icon, disabled, close }: { label: string; k
   );
 }
 
-type MenuActions = Record<'paste' | 'copy' | 'cut' | 'duplicate' | 'front' | 'back' | 'remove' | 'edit' | 'open' | 'copyLink' | 'arrow' | 'takeOut' | 'relink' | 'all' | 'fit' | 'actual' | 'save', () => unknown> & { color: (c: string) => void; tool: (t: ToolId) => unknown };
+type MenuActions = Record<'paste' | 'copy' | 'cut' | 'duplicate' | 'front' | 'back' | 'remove' | 'edit' | 'open' | 'copyLink' | 'takeOut' | 'relink' | 'all' | 'fit' | 'actual' | 'save' | 'colorDone', () => unknown> & { color: (c: string) => void; colorAny: (c: string) => void; tool: (t: ToolId) => unknown };
 
 /** The board's right-click menu: what can be added here, or what can be done with the chosen cards. Arrow keys move, Enter chooses, Esc closes. */
-function BoardMenu({ menu, close, card, count, tintable, actions }: { menu: Menu; close: () => void; card: Item | null; count: number; tintable: Item[]; actions: MenuActions }) {
+function BoardMenu({ menu, close, card, count, tintable, extra, actions }: { menu: Menu; close: () => void; card: Item | null; count: number; tintable: Item[]; extra: { label: string; fn: () => unknown; icon?: string }[]; actions: MenuActions }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: menu.cx, top: menu.cy });
   useEffect(() => {
@@ -970,7 +1369,6 @@ function BoardMenu({ menu, close, card, count, tintable, actions }: { menu: Menu
     document.addEventListener('pointerdown', out, true); window.addEventListener('blur', blur); window.addEventListener('resize', blur);
     return () => { document.removeEventListener('pointerdown', out, true); window.removeEventListener('blur', blur); window.removeEventListener('resize', blur); };
   }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
-  const run = (fn: () => unknown) => () => { close(); void fn(); };
   const onKey = (e: React.KeyboardEvent) => {
     const btns = Array.from(ref.current?.querySelectorAll('button:not(:disabled)') || []) as HTMLButtonElement[];
     const i = btns.indexOf(document.activeElement as HTMLButtonElement);
@@ -990,10 +1388,10 @@ function BoardMenu({ menu, close, card, count, tintable, actions }: { menu: Menu
         {count === 1 && k === 'board' && <MenuItem close={close} label="Open board" keys="Enter" icon="boards" fn={actions.open} disabled={!card.data.board_id} />}
         {count === 1 && k === 'board' && card.data.board_id && <MenuItem close={close} label="Link another board" fn={actions.relink} />}
         {count === 1 && k === 'sketch' && <MenuItem close={close} label="Draw" keys="Enter" icon="pen" fn={actions.edit} />}
-        {count === 1 && k && !['image', 'line', 'board', 'sketch'].includes(k) && <MenuItem close={close} label={k === 'link' ? 'Edit note' : k === 'swatch' ? 'Name the colour' : 'Edit text'} keys="Enter" icon="edit" fn={actions.edit} />}
+        {count === 1 && k && !['line', 'board', 'sketch'].includes(k) && !(k === 'image' && !card.data.caption) && <MenuItem close={close} label={k === 'link' ? 'Edit note' : k === 'swatch' ? 'Name the colour' : k === 'image' ? 'Edit the title' : k === 'table' ? 'Edit the table' : 'Edit text'} keys="Enter" icon="edit" fn={actions.edit} />}
         {count === 1 && k === 'link' && <><MenuItem close={close} label="Open link" icon="link" fn={actions.open} /><MenuItem close={close} label="Copy link address" fn={actions.copyLink} /></>}
-        {count === 1 && k === 'line' && <MenuItem close={close} label={card.data.arrow ? 'Plain line (no arrow head)' : 'Add arrow head'} icon="arrow" fn={actions.arrow} />}
         {card.parent_id != null && <MenuItem close={close} label="Take out of the column" icon="column" fn={actions.takeOut} />}
+        {extra.length > 0 && <><div className="mi-sep" />{extra.map((x) => <MenuItem key={x.label} close={close} label={x.label} icon={x.icon} fn={x.fn} />)}</>}
         <div className="mi-sep" />
         <MenuItem close={close} label={`Copy${many}`} keys="Ctrl+C" icon="clipboard" fn={actions.copy} />
         <MenuItem close={close} label={`Cut${many}`} keys="Ctrl+X" fn={actions.cut} />
@@ -1004,9 +1402,7 @@ function BoardMenu({ menu, close, card, count, tintable, actions }: { menu: Menu
         <MenuItem close={close} label="Send to back" keys="[" icon="down" fn={actions.back} />
         {tintable.length > 0 && (<>
           <div className="mi-sep" />
-          <div className="mi-colors" role="group" aria-label="Colour">{[...COLORS, ...(tintable.every((n) => n.kind === 'note') ? ['clear'] : [])].map((c) => (
-            <button key={c} type="button" role="menuitemradio" aria-checked={tintable.every((n) => n.color === c)} aria-label={c === 'clear' ? 'Text only (no background)' : `Colour ${c}`} title={c === 'clear' ? 'Text only' : c}
-              className={`mb-sw mb-c-${c} ${tintable.every((n) => n.color === c) ? 'on' : ''}`} onClick={run(() => actions.color(c))} />))}</div>
+          <ColorChoice menu list={tintable} onPick={(c) => { close(); actions.color(c); }} onAny={actions.colorAny} onAnyDone={() => { actions.colorDone(); close(); }} />
         </>)}
         <div className="mi-sep" />
         <MenuItem close={close} label={`Remove${many}`} keys="Del" icon="trash" fn={actions.remove} />

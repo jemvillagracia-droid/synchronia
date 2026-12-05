@@ -57,6 +57,10 @@ const P: Record<string, JSX.Element> = {
   boards: <><rect x="3" y="5" width="18" height="14" /><rect x="6" y="8" width="5" height="4" /><rect x="13" y="8" width="5" height="8" /><rect x="6" y="14" width="5" height="2" /></>,
   swatch: <><path d="M4 3.5h6v13a3 3 0 0 1-6 0z" /><path d="m10 8 4.2-4.2 4.3 4.3L10 16.6M10 16.5h10.5v4H7" /><circle cx="7" cy="16.5" r="1" /></>,
   arrow: <><path d="M4 20 20 4M11.5 4H20v8.5" /></>,
+  table: <><rect x="3" y="4" width="18" height="16" /><path d="M3 9.5h18M3 14.75h18M9.5 4v16M15.5 4v16" /></>,
+  figure: <><rect x="4" y="3" width="16" height="12" /><path d="m4 12.5 4.5-4 3.5 3 2.5-2 5.5 4.5" /><path d="M6 18.5h12M8.5 21h7" /></>,
+  comment: <><path d="M4 4.5h16v11H11l-4.5 4v-4H4z" /><path d="M8 8.5h8M8 11.5h5" /></>,
+  connect: <><circle cx="5.5" cy="12" r="2.5" /><circle cx="18.5" cy="12" r="2.5" /><path d="M8 12h8" /></>,
   pen: <><path d="m14.5 4.5 5 5L9 20H4v-5z" /><path d="m12.5 6.5 5 5" /></>,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1-1" /></>,
 };

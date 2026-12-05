@@ -175,7 +175,7 @@ export function AcademicPage() {
   useEffect(() => { load(); return onDataChanged(load); }, [load]);
   const tabs: [Tab, string][] = [['teaching', 'Instruction and Teaching'], ['extension', 'Extension and Engagement'], ['development', 'Faculty Development'], ['reports', 'Generated Documents']];
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label">Academic Operations · Academic Workspace</span></div>

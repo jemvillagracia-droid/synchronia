@@ -50,7 +50,7 @@ export function CoursePage() {
   const offActs = w.activities.filter((a) => a.teaching_assignment_id === offering);
 
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label"><Link to="/academic">Academic Workspace</Link> · Course</span></div>

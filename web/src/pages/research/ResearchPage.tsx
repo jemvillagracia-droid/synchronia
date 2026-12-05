@@ -20,7 +20,7 @@ export function ResearchPage() {
   const load = useCallback(() => { api.get<Overview>(`/research/overview${archived ? '?archived=1' : ''}`).then(setO).catch(() => {}); }, [archived]);
   useEffect(() => { load(); return onDataChanged(load); }, [load]);
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label">Academic Operations · Research Development</span></div>

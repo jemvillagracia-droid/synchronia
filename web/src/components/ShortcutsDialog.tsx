@@ -41,6 +41,10 @@ export const SHORTCUTS: { level: string; title: string; note?: string; keys: [st
     ['N  T  H  K', 'Add a note, text, heading, to-do list'],
     ['L  P  U  B', 'Add a link, picture, column, board link'],
     ['W  A  D', 'Add a colour swatch, line, sketch'],
+    ['E  I  M', 'Add a table, a picture with a title (figure), a comment'],
+    ['Tab  /  Enter (in a table)', 'Next cell, cell below; past the end adds a row'],
+    ['Alt ↑  /  Alt ↓ (in a to-do list)', 'Move the task up or down'],
+    ['Drag the ● beside a card', 'Join it to another card with a line'],
     ['Double-click', 'Add a note there'],
     ['Right-click  /  Shift F10', 'Everything you can add here, or do with a card'],
     ['Enter', 'Edit the chosen card (or open a board link, or draw)'],
@@ -53,6 +57,7 @@ export const SHORTCUTS: { level: string; title: string; note?: string; keys: [st
     ['] [', 'Bring to front, send to back'],
     ['F  /  1  /  +  −', 'Fit all cards, actual size, zoom'],
     ['Ctrl scroll', 'Zoom where the pointer is'],
+    ['Drag the ◆ in a line', 'Bend the line (double-click it to straighten)'],
     ['Ctrl Z (drawing)', 'Undo the last sketch stroke'],
   ] },
 ];

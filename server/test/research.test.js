@@ -341,6 +341,31 @@ test('moodboards: up to 10 infinite boards; rename and delete; batch paste; ever
   assert.equal((await call('GET', `/moodboards/${made[3].id}`)).body.items[0].text, 'Board three heading');
   assert.equal((await call('POST', '/moodboards', { title: 'Room again' })).status, 201);
   assert.equal((await call('POST', `/moodboards/${made[8].id}/restore`)).status, 422, 'no more than ten, even when bringing one back');
+  // Tables, comments, titled pictures, connectors and colour options
+  const b2 = made[4].id;
+  const tb = (await call('POST', `/moodboards/${b2}/items`, { kind: 'table' })).body;
+  assert.deepEqual(JSON.parse(tb.data), { rows: [['', '', ''], ['', '', ''], ['', '', '']], head: true }, 'a new table is 3 by 3 with a header row');
+  const tb2 = (await call('PATCH', `/moodboards/items/${tb.id}`, { data: { rows: [['Term', 'Meaning'], ['OBE', 'Outcomes-based education', 'extra']], head: false } })).body;
+  assert.deepEqual(JSON.parse(tb2.data).rows[0], ['Term', 'Meaning', ''], 'short rows are filled out to the widest');
+  assert.equal(JSON.parse(tb2.data).head, false);
+  assert.ok(JSON.stringify((await call('GET', '/search?q=Outcomes-based')).body).includes('Moodboard'), 'table cells are searchable');
+  const cm = (await call('POST', `/moodboards/${b2}/items`, { kind: 'comment', text: 'Check this source', data: { resolved: true } })).body;
+  assert.equal(JSON.parse(cm.data).resolved, true);
+  assert.equal((await call('PATCH', `/moodboards/items/${cm.id}`, { color: '#ABCDEF' })).body.color, '#abcdef', 'any colour as a code');
+  assert.equal((await call('PATCH', `/moodboards/items/${cm.id}`, { color: 'teal' })).body.color, 'teal');
+  assert.equal((await call('PATCH', `/moodboards/items/${cm.id}`, { color: 'url(x)' })).body.color, null);
+  const ln = (await call('POST', `/moodboards/${b2}/items`, { kind: 'line', data: { dx: 10, dy: 10, from: tb.id, to: cm.id, dash: 'dot', width: 99, bend: 40, start: true } })).body;
+  assert.deepEqual(JSON.parse(ln.data), { dx: 10, dy: 10, arrow: true, start: true, dash: 'dot', width: 12, bend: 40, from: tb.id, to: cm.id });
+  const other = (await call('POST', `/moodboards/${made[5].id}/items`, { kind: 'note' })).body;
+  const ln2 = (await call('PATCH', `/moodboards/items/${ln.id}`, { data: { dx: 0, dy: 5, from: other.id, to: ln.id, dash: 'wavy' } })).body;
+  assert.deepEqual(JSON.parse(ln2.data), { dx: 0, dy: 5, arrow: true }, 'a line joins only cards of its own board, never itself');
+  const pasted2 = (await call('POST', `/moodboards/${b2}/items/batch`, { items: [{ kind: 'line', data: { dx: 1, dy: 1, from_ref: 'a', to_ref: 'b' } }, { kind: 'note', ref: 'a' }, { kind: 'note', ref: 'b' }] })).body;
+  const pd = JSON.parse(pasted2[0].data);
+  assert.equal(pd.from, pasted2[1].id); assert.equal(pd.to, pasted2[2].id); assert.ok(!('from_ref' in pd), 'pasted lines join the pasted cards');
+  const fig = (await call('POST', `/moodboards/${b2}/items`, { kind: 'image', image_src: '/api/doc-images/1', text: 'Map of the campus', data: { caption: true } })).body;
+  assert.equal(JSON.parse(fig.data).caption, true, 'a picture can carry a title underneath');
+  const td = (await call('POST', `/moodboards/${b2}/items`, { kind: 'todo', data: { items: [{ t: 'a', done: true }], hideDone: true } })).body;
+  assert.equal(JSON.parse(td.data).hideDone, true);
 });
 
 test('scale: the board builds only the newest cards per stage, the Projects tab pages, and exports keep every reference', async () => {

@@ -362,7 +362,7 @@ export function SettingsPage() {
   const tab: Tab = TABS.some(([k]) => k === asked) ? (asked as Tab) : 'workspace';
   const setTab = (t: Tab) => setParams({ tab: t });
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label">System · Settings</span></div>

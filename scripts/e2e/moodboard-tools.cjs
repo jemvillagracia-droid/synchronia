@@ -34,7 +34,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.waitForSelector('.mb-stage');
   const B = Number(w.url().split('/moodboard/')[1]);
   ok('New board makes a board and opens it', (await w.locator('.mb-title').textContent()) === 'Thesis');
-  ok('Tool rail shows all eleven tools', (await w.locator('.mb-rail .mb-tool').count()) === 11);
+  ok('Tool rail shows all fourteen tools', (await w.locator('.mb-rail .mb-tool').count()) === 14);
 
   // ── Every tool by clicking the rail
   for (const t of ['Note', 'Text', 'Heading', 'To-do', 'Column', 'Colour', 'Line', 'Sketch', 'Board']) { await w.locator('.mb-rail').getByRole('button', { name: t, exact: true }).click(); await w.waitForTimeout(350); await key('Escape'); }
@@ -72,12 +72,12 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const sy = sb.y + sb.height * 0.7; await w.mouse.move(sb.x + 30, sy); await w.mouse.down(); for (let i = 1; i <= 12; i++) await w.mouse.move(sb.x + 30 + i * 12, sy + Math.sin(i / 2) * 25); await w.mouse.up(); await w.waitForTimeout(700);
   const skd = JSON.parse((await items(B)).find((i) => i.id === sk.id).data);
   ok('Sketch: a drawn stroke is kept', skd.paths.length === 1 && skd.paths[0].d.includes('Q'), skd.paths[0]?.d?.slice(0, 40));
-  await w.locator(`[data-card="${sk.id}"]`).getByRole('button', { name: 'Done' }).click();
+  await w.locator('.mb-selbar').getByRole('button', { name: 'Done' }).click();
   // ── Line: right-click turns the arrow head off
   const ln = (await items(B)).find((i) => i.kind === 'line');
-  const lb = await w.locator(`[data-card="${ln.id}"] line.hit`).boundingBox();
+  const lb = await w.locator(`[data-card="${ln.id}"] path.hit`).boundingBox();
   await w.mouse.click(lb.x + lb.width / 2, lb.y + lb.height / 2, { button: 'right' });
-  await w.locator('.mb-menu').getByRole('menuitem', { name: /Plain line/ }).click(); await w.waitForTimeout(600);
+  await w.locator('.mb-menu').getByRole('menuitem', { name: /No arrow head at the end/ }).click(); await w.waitForTimeout(600);
   ok('Line: the arrow head can be turned off from the right-click menu', JSON.parse((await items(B)).find((i) => i.id === ln.id).data).arrow === false);
   // ── Board link: choose a board, double-click opens it
   const general = (await api('GET', '/moodboards/for?type=general')).body.board;

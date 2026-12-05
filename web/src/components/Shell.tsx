@@ -320,7 +320,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </button>
         <ProfileMenu />
       </header>
-      <main className="main" id="main" tabIndex={-1} data-area-change={sameArea ? undefined : 'true'}><div key={section} className="route-sweep" aria-hidden />{children}</main>
+      <main className={section === 'timer' ? 'main on-timer' : 'main'} id="main" tabIndex={-1} data-area-change={sameArea ? undefined : 'true'}><div key={section} className="route-sweep" aria-hidden />{children}</main>
       <StatusBar />
       <TimerAlerts />
       {goPending && <div className="go-hint" role="status">Go to… <span className="faint">N Nexus · C Calendar · T Timer · M Moodboard · A Academic · R Research · P Portfolio · K Credentials · V CV · I Reports · L Knowledge · S Settings</span></div>}

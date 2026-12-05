@@ -6,7 +6,7 @@ import { HttpError, audit, searchPut, searchDrop } from './repo.js';
 import { tx } from './db.js';
 
 const CONTEXTS = { general: null, research_projects: 'research_projects', courses: 'courses', syllabi: 'syllabi' };
-const COLORS = ['violet', 'yellow', 'pink', 'green', 'blue', 'orange', 'grey', 'clear'];
+const COLORS = ['violet', 'yellow', 'pink', 'green', 'blue', 'orange', 'red', 'teal', 'brown', 'grey', 'white', 'clear'];
 /** Infinite boards a person can keep at once: the General board and the boards made with New board. */
 export const FREE_BOARD_LIMIT = 10;
 const LOCAL_IMAGE = /^\/api\/doc-images\/\d+$/;
@@ -88,7 +88,9 @@ export function getBoard(db, userId, id) {
   return { board: b, items: db.prepare('SELECT * FROM moodboard_items WHERE board_id = ? AND deleted_at IS NULL ORDER BY z, id').all(b.id) };
 }
 
-export const KINDS = ['note', 'image', 'link', 'heading', 'todo', 'column', 'board', 'swatch', 'line', 'sketch'];
+export const KINDS = ['note', 'image', 'link', 'heading', 'todo', 'column', 'board', 'swatch', 'line', 'sketch', 'table', 'comment'];
+const HEX = /^#[0-9a-f]{6}$/i;
+const cardId = (v) => (v == null || v === '' ? null : Math.round(num(v, 0, 0, 1e12)) || null);
 const MAX_DATA = 400000;
 
 /** Per-kind details: to-do items, line ends, sketch strokes, the linked board. Kept as JSON, checked for shape and size. */
@@ -100,8 +102,25 @@ function cleanData(kind, raw) {
   const out = {};
   if (kind === 'todo' || Array.isArray(d.items)) {
     out.items = (Array.isArray(d.items) ? d.items : []).slice(0, 500).map((i) => ({ t: String(i?.t ?? '').slice(0, 2000), done: !!i?.done }));
+    if (d.hideDone) out.hideDone = true;
   }
-  if (kind === 'line' || 'dx' in d) { out.dx = num(d.dx, 200, -1e5, 1e5); out.dy = num(d.dy, 0, -1e5, 1e5); out.arrow = d.arrow !== false; }
+  if (kind === 'line' || 'dx' in d) {
+    out.dx = num(d.dx, 200, -1e5, 1e5); out.dy = num(d.dy, 0, -1e5, 1e5); out.arrow = d.arrow !== false;
+    if (d.start) out.start = true;
+    if (['dash', 'dot'].includes(d.dash)) out.dash = d.dash;
+    if ('width' in d) out.width = num(d.width, 2.5, 1, 12);
+    if ('bend' in d) out.bend = Math.round(num(d.bend, 0, -1e5, 1e5));
+    for (const k of ['from', 'to']) { const id = cardId(d[k]); if (id) out[k] = id; }
+  }
+  if (kind === 'table' || Array.isArray(d.rows)) {
+    let rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 200).map((r) => (Array.isArray(r) ? r : []).slice(0, 30).map((c) => String(c ?? '').slice(0, 2000)));
+    if (!rows.length) rows = [['', '', ''], ['', '', ''], ['', '', '']];
+    const width = Math.max(1, ...rows.map((r) => r.length));
+    out.rows = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
+    out.head = d.head !== false;
+  }
+  if (kind === 'image' && d.caption) out.caption = true;
+  if (kind === 'comment' && d.resolved) out.resolved = true;
   if (kind === 'sketch' || Array.isArray(d.paths)) {
     out.paths = (Array.isArray(d.paths) ? d.paths : []).slice(0, 2000).map((p) => ({ d: String(p?.d ?? '').replace(/[^MLQZ0-9.,\s-]/g, '').slice(0, 60000), c: /^#[0-9a-f]{6}$/i.test(p?.c) ? p.c : '#e8e8ee', w: num(p?.w, 3, 1, 40) }));
     out.vw = num(d.vw, 320, 1, 1e5); out.vh = num(d.vh, 240, 1, 1e5);
@@ -121,7 +140,7 @@ function clean(body, partial, kind) {
   if (!partial || 'w' in body) v.w = num(body.w, 240, 20, 4000);
   if (!partial || 'h' in body) v.h = num(body.h, 160, 20, 4000);
   if ('z' in body) v.z = Math.round(num(body.z, 0, -1e6, 1e6));
-  if ('color' in body) v.color = k === 'swatch' ? (/^#[0-9a-f]{6}$/i.test(body.color) ? body.color.toLowerCase() : '#8a3ffc') : COLORS.includes(body.color) ? body.color : null;
+  if ('color' in body) v.color = HEX.test(body.color) ? body.color.toLowerCase() : k === 'swatch' ? '#8a3ffc' : COLORS.includes(body.color) ? body.color : null;
   if ('text' in body) v.text = body.text == null ? null : String(body.text).slice(0, 20000);
   if ('image_src' in body) { if (body.image_src && !LOCAL_IMAGE.test(body.image_src)) throw new HttpError(422, 'Pictures must be stored in SYNCHRONIA first'); v.image_src = body.image_src || null; }
   if ('url' in body) { if (body.url && !/^https?:\/\//i.test(body.url)) throw new HttpError(422, 'Links must start with http:// or https://'); v.url = body.url ? String(body.url).slice(0, 2000) : null; }
@@ -144,11 +163,23 @@ function checkBoardLink(db, userId, v) {
   if (id && !db.prepare('SELECT 1 FROM moodboards WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(id, userId)) throw new HttpError(422, 'That board was not found');
 }
 
+/** A line joins cards of its own board only; an end naming any other card is left free. */
+function checkConnect(db, b, v, selfId) {
+  if (!v.data) return;
+  const d = JSON.parse(v.data); let changed = false;
+  for (const k of ['from', 'to']) {
+    if (d[k] == null) continue;
+    const ok = d[k] !== selfId && db.prepare("SELECT 1 FROM moodboard_items WHERE id = ? AND board_id = ? AND kind != 'line'").get(d[k], b.id);
+    if (!ok) { delete d[k]; changed = true; }
+  }
+  if (changed) v.data = JSON.stringify(d);
+}
+
 function touch(db, b) { db.prepare("UPDATE moodboards SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(b.id); }
 function reindexBoard(db, b) {
-  const todo = (d) => { try { return (JSON.parse(d || '{}').items || []).map((i) => i.t).join(' '); } catch { return ''; } };
+  const words = (d) => { try { const j = JSON.parse(d || '{}'); return [...(j.items || []).map((i) => i.t), ...(j.rows || []).flat()].filter(Boolean).join(' '); } catch { return ''; } };
   const text = db.prepare('SELECT text, url, data, kind FROM moodboard_items WHERE board_id = ? AND deleted_at IS NULL').all(b.id)
-    .map((r) => [r.kind === 'swatch' ? null : r.text, r.url, r.kind === 'todo' ? todo(r.data) : null].filter(Boolean).join(' ')).join('\n').slice(0, 60000);
+    .map((r) => [r.kind === 'swatch' ? null : r.text, r.url, r.kind === 'todo' || r.kind === 'table' ? words(r.data) : null].filter(Boolean).join(' ')).join('\n').slice(0, 60000);
   searchPut(db, 'moodboards', b.id, b.user_id, `Moodboard · ${b.title}`, text);
 }
 
@@ -157,11 +188,11 @@ export function addItem(db, userId, boardId, body = {}) {
   const v = clean(body, false);
   if (v.kind === 'image' && !v.image_src) throw new HttpError(422, 'Choose a picture');
   if (v.kind === 'link' && !v.url) throw new HttpError(422, 'Give the link');
-  if (['todo', 'line', 'sketch', 'board'].includes(v.kind) && !('data' in v)) v.data = cleanData(v.kind, {});
+  if (['todo', 'line', 'sketch', 'board', 'table'].includes(v.kind) && !('data' in v)) v.data = cleanData(v.kind, {});
   if (v.kind === 'swatch' && !v.color) v.color = '#8a3ffc';
   checkBoardLink(db, userId, v);
   return tx(db, () => {
-    checkParent(db, b, v, null, v.kind);
+    checkParent(db, b, v, null, v.kind); checkConnect(db, b, v, null);
     const z = db.prepare('SELECT COALESCE(MAX(z), 0) + 1 AS z FROM moodboard_items WHERE board_id = ?').get(b.id).z;
     const cols = ['user_id', 'board_id', 'z', ...Object.keys(v).filter((k) => k !== 'z')];
     const r = db.prepare(`INSERT INTO moodboard_items (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(userId, b.id, v.z ?? z, ...Object.entries(v).filter(([k]) => k !== 'z').map(([, x]) => x));
@@ -175,12 +206,18 @@ export function addItem(db, userId, boardId, body = {}) {
 export function addItems(db, userId, boardId, list) {
   if (!Array.isArray(list) || !list.length) throw new HttpError(422, 'Nothing to add');
   if (list.length > 500) throw new HttpError(422, 'Add at most 500 cards at a time');
-  const order = [...list.keys()].sort((a, c) => (list[a]?.parent_ref != null) - (list[c]?.parent_ref != null));
+  const rank = (x) => (x?.kind === 'line' ? 2 : x?.parent_ref != null ? 1 : 0); // columns, then their cards, then lines that join cards
+  const order = [...list.keys()].sort((a, c) => rank(list[a]) - rank(list[c]));
   return tx(db, () => {
     const refs = new Map(); const out = new Array(list.length);
     for (const i of order) {
       const { ref, parent_ref, ...body } = list[i] || {};
       if (parent_ref != null) body.parent_id = refs.get(String(parent_ref)) ?? null;
+      if (body.kind === 'line' && body.data && typeof body.data === 'object') {
+        const d = { ...body.data };
+        for (const k of ['from', 'to']) { if (d[`${k}_ref`] != null) d[k] = refs.get(String(d[`${k}_ref`])) ?? null; delete d[`${k}_ref`]; }
+        body.data = d;
+      }
       const it = addItem(db, userId, boardId, body);
       if (ref != null) refs.set(String(ref), it.id);
       out[i] = it;
@@ -196,7 +233,7 @@ export function updateItem(db, userId, itemId, body = {}) {
   delete v.kind;
   if (!Object.keys(v).length) return it;
   const b = owned(db, userId, it.board_id);
-  checkParent(db, b, v, it.id, it.kind); checkBoardLink(db, userId, v);
+  checkParent(db, b, v, it.id, it.kind); checkBoardLink(db, userId, v); checkConnect(db, b, v, it.id);
   db.prepare(`UPDATE moodboard_items SET ${Object.keys(v).map((k) => `${k} = ?`).join(', ')}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`).run(...Object.values(v), it.id);
   touch(db, b); if ('text' in v || 'url' in v || 'data' in v) reindexBoard(db, b);
   return db.prepare('SELECT * FROM moodboard_items WHERE id = ?').get(it.id);

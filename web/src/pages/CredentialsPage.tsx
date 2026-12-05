@@ -106,7 +106,7 @@ export function CredentialsPage() {
   const goals = claims.filter((cl) => cl.status === 'planned');
   const relevantInd = (i: Indicator) => !relevant || i.claims.length > 0 || i.suggestions.length > 0;
   return (
-    <div className="page jc-page">
+    <div className="page page-tabs jc-page">
       {head}
       <div className="tabs" role="tablist">
         {TABS.map(([k, l]) => (

@@ -217,7 +217,7 @@ export function KnowledgePage() {
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'library';
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label">Knowledge Management · Knowledge and References</span></div>

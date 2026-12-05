@@ -36,7 +36,7 @@ export function ProjectPage() {
     try { await api.patch(`/records/research_projects/${p.id}`, values); dataChanged(); if (msg) toast(msg, 'ok'); } catch (e) { toast((e as Error).message, 'error'); }
   };
   return (
-    <div className="page">
+    <div className="page page-tabs">
       <div className="page-head">
         <div>
           <div className="crumb"><span className="bar" /><span className="label"><Link to="/research">Research Development</Link> · Project</span></div>
