@@ -323,7 +323,7 @@ function Appearance() {
       <section className="panel">
         <header className="panel-head"><span className="code">THM</span><h2>Theme</h2></header>
         <div className="panel-body stack">
-          {([['SYNCHRONIA', 'SYNCHRONIA themes'], ['MAGI', 'MAGI themes · the palettes of the MAGI System']] as const).map(([g, heading]) => (
+          {([['SYNCHRONIA', 'SYNCHRONIA themes'], ['MAGI', 'MAGI System · default'], ['MAGI-CHARACTER', 'MAGI System · character themes'], ['MAGI-UNIT', 'MAGI System · Evangelion unit themes']] as const).map(([g, heading]) => (
           <div key={g} className="stack" style={{ gap: 8 }}>
           <h3 className="theme-group">{heading}</h3>
           <div className="theme-grid" role="radiogroup" aria-label={heading}>
