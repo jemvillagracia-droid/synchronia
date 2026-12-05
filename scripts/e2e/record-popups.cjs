@@ -3,7 +3,7 @@
 const { _electron } = require('playwright'); const fs = require('fs'); const path = require('path');
 const S = fs.mkdtempSync(path.join(require('os').tmpdir(), 'synchronia-popups-'));
 (async () => {
-  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S, SYNCHRONIA_DOWNLOAD_DIR: S }, timeout: 90000 });
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S, SYNCHRONIA_DOWNLOAD_DIR: S }, timeout: 180000 });
   const w = await app.firstWindow(); let errors = []; w.on('pageerror', (e) => errors.push('PAGEERROR ' + e.message)); w.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   w.on('dialog', (d) => d.accept().catch(() => {}));
   await w.setViewportSize({ width: 1440, height: 900 });

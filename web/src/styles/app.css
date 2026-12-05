@@ -2073,3 +2073,10 @@ html[data-motion='reduced'] .skeleton { animation: skelShow 1ms linear 200ms for
 .theme-group { margin: 0; font-family: var(--font-cond); font-size: 12px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
 /* KRA score sits on the accent-filled header: use the on-accent colour so it reads in every theme. */
 .panel-head .jc-score { color: var(--on-accent); opacity: .9; } .panel-head .jc-score b { color: var(--on-accent); }
+/* The page-open scan line: a thin 1px trace with a soft glow, not a thick bright band across the content. */
+.route-sweep::before { height: 1px; background: linear-gradient(90deg, transparent, var(--accent-2) 25%, color-mix(in srgb, var(--accent-2) 60%, #fff) 50%, var(--accent-2) 75%, transparent);
+  box-shadow: 0 0 6px 0 color-mix(in srgb, var(--accent) 45%, transparent); }
+@keyframes routeSweep { 0% { opacity: .85; transform: translateY(0); } 80% { opacity: .5; } 100% { opacity: 0; transform: translateY(calc(100vh - var(--topbar-h) - 40px)); } }
+/* Theme QC: on accent fills, text is always the on-accent colour at full strength (hover included). */
+.nav .nav-item.active .code, .nav .nav-item.active:hover .code { color: var(--on-accent); }
+.panel-head .jc-score, .panel-head .save-ind { opacity: 1; }
