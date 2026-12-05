@@ -83,10 +83,13 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.screenshot({ path: S + '/shots/3-requirements.png' });
   await w.getByRole('button', { name: 'Word', exact: true }).click();
   await w.waitForFunction(() => /Exported/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
-  const files = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : [];
+  // The download finishes writing just after the message appears: wait for the file itself (busy machines are slower).
+  let files = [];
+  for (let t = 0; t < 30 && !files.some((f) => /Credentials_Tracker.*\.docx$/.test(f)); t++) { files = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : []; await w.waitForTimeout(500); }
   ok('The tracker exports to Word', files.some((f) => /Credentials_Tracker.*\.docx$/.test(f)), files.join(', '));
-  await w.getByRole('button', { name: 'Excel', exact: true }).click(); await w.waitForTimeout(2500);
-  const files2 = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : [];
+  await w.getByRole('button', { name: 'Excel', exact: true }).click();
+  let files2 = [];
+  for (let t = 0; t < 40 && !files2.some((f) => /Credentials_Tracker.*\.xlsx$/.test(f)); t++) { await w.waitForTimeout(500); files2 = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : []; }
   ok('…and to Excel', files2.some((f) => /Credentials_Tracker.*\.xlsx$/.test(f)), files2.join(', '));
 
   // CV: the reclassification type is the default for a new CV
