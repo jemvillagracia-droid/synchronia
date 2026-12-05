@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { api, onDataChanged } from '../lib/api';
 import { fmtTime12, fmtLongDate } from '../lib/format';
@@ -21,7 +22,7 @@ export function StatusBar() {
   }, []);
   return (
     <footer className="statusbar" aria-label="Status">
-      <span className={st?.integrity === 'ok' ? 'ok' : 'warn'}>{st ? (st.integrity === 'ok' ? '■ DATABASE OK' : '■ DATABASE CHECK FAILED') : '■ …'}</span>
+      <Link to="/system-check" className={`sb-check ${st?.integrity === 'ok' ? 'ok' : 'warn'}`} title="Open System Check">{st ? (st.integrity === 'ok' ? '■ DATABASE OK' : '■ DATABASE CHECK FAILED') : '■ …'}</Link>
       <span className="grow">
         {st?.last_saved_at ? `Last saved ${fmtTime12(new Date(st.last_saved_at))}` : 'No changes saved yet'}
         <span className="hide-narrow">{st?.last_backup ? ` · Automatic backup: ${st.last_backup.file} (${fmtTime12(new Date(st.last_backup.at))})` : ''}{st ? ` · ${st.records} record${st.records === 1 ? '' : 's'}` : ''}</span>

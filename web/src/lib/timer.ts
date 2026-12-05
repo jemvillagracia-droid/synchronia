@@ -2,16 +2,18 @@
 // across pages and survives a restart of the app. Alerts fire at the warning marks and when time runs out.
 import { useSyncExternalStore } from 'react';
 import { desktop } from './desktop';
-import { playBattleLoop, playCue, stopAlarm } from './alarm';
+import { musicPlaying, playBattleLoop, playCue, playMusic, stopAlarm, stopMusic } from './alarm';
 
 export type TimerMode = 'idle' | 'running' | 'paused' | 'down';
 export interface TimerState {
   mode: TimerMode; label: string; durationMs: number; endsAt: number | null; remainingMs: number;
   recharge: boolean; warned: number[]; muted: boolean;
+  /** Music plays while the countdown runs (on by default; switched at any moment). */
+  music: boolean;
 }
 export const WARN_AT = [5 * 60_000, 60_000];
 const KEY = 'synchronia-timer';
-const blank: TimerState = { mode: 'idle', label: '', durationMs: 25 * 60_000, endsAt: null, remainingMs: 25 * 60_000, recharge: false, warned: [], muted: false };
+const blank: TimerState = { mode: 'idle', label: '', durationMs: 25 * 60_000, endsAt: null, remainingMs: 25 * 60_000, recharge: false, warned: [], muted: false, music: true };
 
 let state: TimerState = load();
 const subs = new Set<() => void>();
@@ -42,12 +44,15 @@ export const timer = {
     if (state.mode !== 'running') sound('engage');
     const rem = state.mode === 'down' || state.mode === 'idle' && state.remainingMs <= 0 ? state.durationMs : state.remainingMs;
     set({ mode: 'running', endsAt: Date.now() + rem, remainingMs: rem, warned: WARN_AT.filter((w) => rem <= w) });
+    syncMusic();
   },
-  pause() { if (state.mode === 'running') set({ mode: 'paused', remainingMs: remaining(), endsAt: null }); },
-  reset() { stopAlarm(); set({ mode: 'idle', remainingMs: state.durationMs, endsAt: null, warned: [], recharge: false }); },
+  pause() { if (state.mode === 'running') set({ mode: 'paused', remainingMs: remaining(), endsAt: null }); syncMusic(); },
+  reset() { stopAlarm(); stopMusic(); set({ mode: 'idle', remainingMs: state.durationMs, endsAt: null, warned: [], recharge: false }); },
   /** After "system down": a short break, shown as recharging. */
-  recharge(ms = 5 * 60_000) { stopAlarm(); set({ mode: 'running', recharge: true, durationMs: ms, remainingMs: ms, endsAt: Date.now() + ms, warned: WARN_AT, label: 'Recharging' }); },
-  toggleMute() { if (!state.muted) stopAlarm(); set({ muted: !state.muted }); },
+  recharge(ms = 5 * 60_000) { stopAlarm(); stopMusic(); set({ mode: 'running', recharge: true, durationMs: ms, remainingMs: ms, endsAt: Date.now() + ms, warned: WARN_AT, label: 'Recharging' }); },
+  toggleMute() { if (!state.muted) stopAlarm(); set({ muted: !state.muted }); syncMusic(); },
+  /** Music on or off, at any moment; while the timer runs it starts or stops at once. */
+  toggleMusic() { set({ music: !state.music }); syncMusic(); },
   /** Plays the warning call now (Test sound on the timer page). Resolves false if this computer cannot play it. */
   testSound: () => { const p = notificationPrefs(); return p.alarm === 'beep' ? Promise.resolve((beep(2, p.volume), true)) : playCue('warning', p.volume); },
   /** Silences the alarm music without changing the timer. */
@@ -66,6 +71,7 @@ function tick() {
     }
   }
   if (rem <= 0) {
+    stopMusic(0.3);
     const wasRecharge = state.recharge;
     set({ mode: wasRecharge ? 'idle' : 'down', remainingMs: wasRecharge ? state.durationMs : 0, endsAt: null, recharge: false });
     if (wasRecharge) { sound('restored'); notify('Recharge complete', 'Systems restored. Ready to start again.'); }
@@ -73,6 +79,19 @@ function tick() {
   }
 }
 if (typeof window !== 'undefined') window.setInterval(tick, 250);
+
+/** The music should play while a countdown (not a recharge break) runs, music is on and sound is on. */
+const musicWanted = () => { const p = notificationPrefs(); return state.mode === 'running' && !state.recharge && state.music && !state.muted && p.sound; };
+let musicTry = 0;
+function syncMusic() {
+  if (!musicWanted()) { stopMusic(); return; }
+  if (musicPlaying()) return;
+  musicTry = Date.now(); void playMusic(notificationPrefs().volume);
+}
+// Keeps it so after the app reopens mid-countdown (audio may only start after the first click), or a sound setting changes.
+if (typeof window !== 'undefined') window.setInterval(() => {
+  if (musicWanted() ? !musicPlaying() && Date.now() - musicTry > 3000 : musicPlaying()) syncMusic();
+}, 1000);
 
 /** Settings › Notifications, mirrored here so the timer can honour them at any moment. */
 const NOTIFY_KEY = 'synchronia-notify';

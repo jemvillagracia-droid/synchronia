@@ -22,7 +22,7 @@ export const PORTFOLIO: PortfolioCategory[] = [
     resources: [{ type: 'committees', tab: 'Service' }, { type: 'memberships', tab: 'Affiliations' }],
   },
   { key: 'awards', label: 'Awards and Recognition', code: 'AWD', description: 'Awards, honors and recognition received.', resources: [{ type: 'awards', tab: 'Awards' }] },
-  { key: 'accomplishments', label: 'Accomplishments', code: 'ACC', description: 'Other accomplishments, including those captured with Quick Capture.', resources: [{ type: 'portfolio_entries', tab: 'Accomplishments' }] },
+  { key: 'accomplishments', label: 'Accomplishments', code: 'ACC', description: 'Other accomplishments, including those saved with Gestalt Insight.', resources: [{ type: 'portfolio_entries', tab: 'Accomplishments' }] },
 ];
 
 export const categoryByKey = Object.fromEntries(PORTFOLIO.map((c) => [c.key, c]));

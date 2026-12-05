@@ -379,7 +379,7 @@ export function NexusPage() {
           ) : (
             <>
               <button className="btn" onClick={() => setEditing(true)}><Icon name="sliders" />Configure</button>
-              <button className="btn btn-accent" onClick={openCapture}><Icon name="plus" />Quick Capture</button>
+              <button className="btn btn-accent" onClick={openCapture}><Icon name="plus" />Gestalt Insight</button>
             </>
           )}
         </div>

@@ -98,7 +98,7 @@ export function TimerPage() {
   const [custom, setCustom] = useState('');
   const [soundProblem, setSoundProblem] = useState(false);
   useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
-  // Keys: Space start/pause, F full screen, R reset; Escape always leaves full screen (the window does not on its own).
+  // Keys: Space start/pause, M music, F full screen, R reset; Escape always leaves full screen (the window does not on its own).
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && document.fullscreenElement) { e.preventDefault(); void document.exitFullscreen().catch(() => {}); return; }
@@ -108,6 +108,7 @@ export function TimerPage() {
       if (e.key === ' ') { e.preventDefault(); if (s.mode === 'running') timer.pause(); else timer.start(); }
       else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); void toggleFullRef.current(); }
       else if ((e.key === 'r' || e.key === 'R') && s.mode !== 'running') { e.preventDefault(); timer.reset(); }
+      else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); timer.toggleMusic(); }
     };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
   }, []);
@@ -155,11 +156,12 @@ export function TimerPage() {
           <span className="tmr-sep" />
           <input className="input select-sm" style={{ width: 'min(260px, 60vw)' }} value={s.label} maxLength={120} onChange={(e) => timer.setLabel(e.target.value)} placeholder="What is this time for?" aria-label="Timer label" />
           <button className="btn btn-sm" onClick={() => timer.toggleMute()} aria-pressed={s.muted}>{s.muted ? 'Sound off' : 'Sound on'}</button>
+          <button className={`btn btn-sm ${s.music && !s.muted ? 'on' : ''}`} onClick={() => timer.toggleMusic()} aria-pressed={s.music} disabled={s.muted} title={s.muted ? 'Sound is off' : 'The march plays while the timer runs (M)'}><Icon name={s.music ? 'play' : 'close'} />{s.music ? 'Music on' : 'Music off'}</button>
           <button className="btn btn-sm" onClick={async () => { if (!(await timer.testSound())) setSoundProblem(true); else setSoundProblem(false); }}>Test sound</button>
           <button className="btn btn-sm" onClick={toggleFull}><Icon name={full ? 'collapse' : 'expand'} />{full ? 'Exit full screen' : 'Full screen'}</button>
         </div>
         {soundProblem && <p className="alert tmr-note" role="alert">No sound could be played. Check that this computer’s volume is up and an output device is connected, and that Settings › Notifications › Sounds is on.</p>}
-        {!full && <p className="faint tmr-note">Keys: Space start or pause · F full screen · R reset · Esc leave full screen. Warnings at 5 minutes and 1 minute; when time runs out, SYNCHRONIA calls a system-down alert wherever you are in the app (and a Windows notification if it is in the background). Plan the session in the <Link to="/calendar">calendar</Link>.</p>}
+        {!full && <p className="faint tmr-note">Keys: Space start or pause · M music on or off · F full screen · R reset · Esc leave full screen. Warnings at 5 minutes and 1 minute; when time runs out, SYNCHRONIA calls a system-down alert wherever you are in the app (and a Windows notification if it is in the background). Plan the session in the <Link to="/calendar">calendar</Link>.</p>}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import type { User } from './lib/types';
 import { MODULES } from './lib/modules';
 import { AppProvider } from './components/AppContext';
 import { Shell } from './components/Shell';
+import { SystemCheckPage } from './pages/SystemCheckPage';
 import { QuickCapture } from './components/QuickCapture';
 import { SearchPalette } from './components/SearchPalette';
 import { RecordDrawer } from './components/RecordDrawer';
@@ -131,6 +132,7 @@ export function App() {
                 <Route path="/moodboard/:id" element={<MoodboardPage />} />
                 {MODULES.filter((m) => !['nexus', 'portfolio', 'cv', 'academic', 'intelligence', 'knowledge', 'research'].includes(m.id)).map((m) => <Route key={m.id} path={m.path} element={<ModulePage mod={m} />} />)}
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/system-check" element={<SystemCheckPage />} />
                 <Route path="*" element={<NotFound />} />
               </Routes>
               </Suspense>

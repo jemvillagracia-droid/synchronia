@@ -148,7 +148,7 @@ function Dashboard({ o }: { o: Overview }) {
         <section className="panel">
           <header className="panel-head"><span className="code">IDEA</span><h2>Captured ideas</h2></header>
           <div className="panel-body">
-            {o.captured.length === 0 ? <div className="faint">Ideas saved with Quick Capture appear here, ready to develop into projects.</div> : (
+            {o.captured.length === 0 ? <div className="faint">Ideas saved with Gestalt Insight appear here, ready to develop into projects.</div> : (
               <ul className="list">{o.captured.map((c) => (
                 <li key={c.id}><span className="grow"><span className="t">{c.title}</span><span className="s">{c.body ? `${c.body.slice(0, 120)} · ` : ''}captured {relTime(c.created_at)}</span></span>
                   <button className="btn btn-sm" onClick={() => develop(c.id)}><Icon name="plus" />Develop into project</button></li>

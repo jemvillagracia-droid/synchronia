@@ -15,6 +15,7 @@ import type { Notification, RecordRow } from '../lib/types';
 import { Overlay } from './Overlay';
 import { StatusBar } from './StatusBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { desktop, type CaptureResult } from '../lib/desktop';
 
 function useClickAway(open: boolean, close: () => void) {
   const ref = useRef<HTMLDivElement>(null);
@@ -206,7 +207,7 @@ function ContextPanel({ onClose, onShortcuts }: { onClose: () => void; onShortcu
         <h3 className="label">Shortcuts</h3>
         <dl className="dl" style={{ gridTemplateColumns: '112px 1fr', fontSize: 13 }}>
           <dt><span className="kbd">/</span> <span className="kbd">Ctrl K</span></dt><dd>Global search</dd>
-          <dt><span className="kbd">C</span></dt><dd>Quick Capture</dd>
+          <dt><span className="kbd">C</span></dt><dd>Gestalt Insight</dd>
           <dt><span className="kbd">G</span> then a letter</dt><dd>Go to a page</dd>
           <dt><span className="kbd">?</span> <span className="kbd">F1</span></dt><dd>Every shortcut</dd>
         </dl>
@@ -217,8 +218,15 @@ function ContextPanel({ onClose, onShortcuts }: { onClose: () => void; onShortcu
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { prefs, updatePrefs, openCapture, openSearch } = useApp();
+  const { prefs, updatePrefs, openCapture, openSearch, toast } = useApp();
   const [mobileNav, setMobileNav] = useState(false);
+  // Capture: a screenshot of a dragged area, copied to the clipboard (pastes here or in any other app).
+  const captured = (r: CaptureResult) => {
+    if (r.ok) toast(`Screenshot copied (${r.width} × ${r.height}). Paste it with Ctrl+V: on a moodboard, or in any other app.`, 'ok');
+    else if (r.reason === 'unavailable') toast('The screen could not be captured. On a Mac, allow SYNCHRONIA under System Settings › Privacy › Screen Recording.', 'error');
+  };
+  const screenCapture = async () => { if (!desktop?.capture) return; try { captured(await desktop.capture()); } catch { captured({ ok: false, reason: 'unavailable' }); } };
+  useEffect(() => desktop?.onCaptured?.(captured), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [contextOpen, setContextOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [goPending, setGoPending] = useState(false);
@@ -264,7 +272,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // Keyboard, simple to complex (the full list is in the Keyboard shortcuts dialog: ? or F1).
   useEffect(() => {
-    const GO: Record<string, string> = { n: '/', c: '/calendar', t: '/timer', m: '/moodboard', a: '/academic', r: '/research', p: '/portfolio', k: '/credentials', v: '/cv', i: '/intelligence', l: '/knowledge', s: '/settings' };
+    const GO: Record<string, string> = { n: '/', c: '/calendar', t: '/timer', m: '/moodboard', a: '/academic', r: '/research', p: '/portfolio', k: '/credentials', v: '/cv', i: '/intelligence', l: '/knowledge', s: '/settings', h: '/system-check' };
     const items = NAV.flatMap((g) => g.items).filter((i) => !i.action);
     const consume = (e: KeyboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); };
     const onKey = (e: KeyboardEvent) => {
@@ -274,6 +282,7 @@ export function Shell({ children }: { children: ReactNode }) {
       const overlay = !!document.querySelector('.overlay');
       if ((e.key === 'k' || e.key === 'K') && ctrl) { e.preventDefault(); openSearch(); return; }
       if (e.key === 'F1') { consume(e); setHelpOpen(true); return; }
+      if (ctrl && e.shiftKey && !e.altKey && (e.key === 's' || e.key === 'S') && desktop?.capture) { consume(e); void screenCapture(); return; }
       if (overlay) return;
       if (ctrl && !e.altKey && e.key === '\\') { consume(e); updatePrefs({ sidebar_collapsed: !collapsed }).catch(() => {}); return; }
       if (ctrl && !e.altKey && e.key === '.') { consume(e); setContextOpen((o) => !o); return; }
@@ -310,8 +319,10 @@ export function Shell({ children }: { children: ReactNode }) {
         <button className="icon-btn show-mobile" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Icon name="menu" /></button>
         <button className="icon-btn show-mobile" onClick={openSearch} aria-label="Global search"><Icon name="search" /></button>
         <span className="spacer" />
-        <button className="btn btn-accent btn-sm hide-mobile" onClick={openCapture}><Icon name="plus" />Capture</button>
-        <button className="icon-btn show-mobile" onClick={openCapture} aria-label="Quick Capture" style={{ color: 'var(--orange)' }}><Icon name="plus" /></button>
+        <button className="btn btn-accent btn-sm hide-mobile" onClick={openCapture} title="Jot down an idea, task or accomplishment (C)"><Icon name="plus" />Gestalt Insight</button>
+        <button className="icon-btn show-mobile" onClick={openCapture} aria-label="Gestalt Insight" style={{ color: 'var(--orange)' }}><Icon name="plus" /></button>
+        {desktop?.capture && <button className="btn btn-sm hide-mobile" onClick={() => void screenCapture()} title="Drag over the screen to copy a screenshot (Ctrl+Shift+S; Ctrl+Shift+Alt+S from any app)"><Icon name="snip" />Capture</button>}
+        {desktop?.capture && <button className="icon-btn show-mobile" onClick={() => void screenCapture()} aria-label="Capture a screenshot"><Icon name="snip" /></button>}
         <TimerChip />
         
         <Notifications />

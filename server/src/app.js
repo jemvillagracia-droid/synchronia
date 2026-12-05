@@ -20,6 +20,7 @@ import { docImagesRouter } from './docimages.js';
 import { academicRouter } from './academic/routes.js';
 import { backupFile, backupNow, importBackup, integrity, listBackups, scheduleRestore, getBackupCopy, setBackupCopy } from './backup.js';
 import { tx } from './db.js';
+import { systemCheck, systemFix, noteError } from './syscheck.js';
 import { ROOT, APP_NAME, APP_TAGLINE, APP_VERSION } from './config.js';
 
 const PROFILE_FIELDS = {
@@ -47,7 +48,9 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
     next();
   });
   app.use(hostGuard);
-  app.use(express.json({ limit: '1mb' }));
+  // Moodboard cards can be large (a table of up to 10,000 × 10,000 cells, a detailed sketch); everything else stays small.
+  const bigJson = express.json({ limit: '16mb' }); const smallJson = express.json({ limit: '1mb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/moodboards') ? bigJson : smallJson)(req, res, next));
   app.use(accessMiddleware(db, accessToken));
 
   const api = express.Router();
@@ -246,6 +249,15 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
     });
   });
   api.post('/system/integrity', (req, res) => { health.integrity = integrity(db); res.json({ integrity: health.integrity }); });
+  // System Check: every part of the installation looked over, with plain-word findings and safe repairs.
+  api.get('/system/check', (_req, res) => res.json(systemCheck(db, { dataDir, health })));
+  api.post('/system/check/fix', (req, res) => {
+    const action = String(req.body?.action || '');
+    const done = systemFix(db, action, { dataDir, health });
+    if (done == null) throw new HttpError(422, 'Unknown repair', { action: 'One of: optimize, checkpoint, reindex, heal-pictures, backup' });
+    audit(db, req.user.id, 'system', null, 'settings', `System Check repair: ${done}`);
+    res.json({ done, check: systemCheck(db, { dataDir, health }) });
+  });
   api.get('/system/backups', (_req, res) => res.json(dataDir ? listBackups(dataDir) : []));
   api.post('/system/backups', (req, res) => {
     if (!dataDir) throw new HttpError(503, 'Backups are available in the desktop app');
@@ -343,6 +355,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       return res.status(err.status).json({ error: err.message, details: err.details });
     }
     console.error(err);
+    noteError(health, _req, err);
     res.status(500).json({ error: 'Internal error' });
   });
   return app;

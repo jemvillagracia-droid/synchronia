@@ -11,7 +11,7 @@ application for a single owner. It works offline; nothing leaves the computer un
 
 | Group | Area | What it holds |
 |---|---|---|
-| Command Center | Central Nexus | The day at a glance: 12-hour clock, deadlines, calendar, activity, MAGI status panels, Quick Capture |
+| Command Center | Central Nexus | The day at a glance: 12-hour clock, deadlines, calendar, activity, MAGI status panels, Gestalt Insight (quick notes), Capture (screenshots) |
 | | Academic Calendar | Your dates with Philippine and Australian holidays; imports a school calendar from Word, PDF, text or a photo |
 | | System Timer | Full-screen focus timer with warnings, a looping battle-march alarm and recharge breaks |
 | | Idea Moodboard | Boards of notes, links and pictures |
@@ -23,6 +23,7 @@ application for a single owner. It works offline; nothing leaves the computer un
 | Intelligence | Reports and Analytics | Counts and reports traceable to the records they come from |
 | | Knowledge and References | Library of references, Google Drive linking, search everything |
 | System | Settings | Appearance, notifications and alarm sound, paper size, institution and letterhead, backups |
+| System | System Check | Looks over the database, storage, backups, search and this window for problems, with one-click safe repairs |
 
 Release notes for every version are in [`docs/releases`](docs/releases) and on the
 [Releases page](https://github.com/jemvillagracia-droid/synchronia/releases).
@@ -220,7 +221,7 @@ server/                 Node 22 + Express 5, node:sqlite (runs inside the deskto
   test/                 API tests (node:test)
 web/                    React 18 + TypeScript + Vite
   src/styles/           Design tokens and application styles
-  src/components/       Shell (sidebar, top bar, context panel), Quick Capture, search palette, record drawer
+  src/components/       Shell (sidebar, top bar, context panel), Gestalt Insight (quick capture), screen Capture, search palette, record drawer
   src/pages/            Central Nexus, module pages, professional profile, Credentials Tracker, timer, settings
 scripts/alarm/          The alarm music's score; renders web/public/sounds/*.flac
 scripts/e2e/            End-to-end suites that drive the real desktop app
@@ -248,7 +249,7 @@ All endpoints are under `/api`, require the launch access key, and require the h
 |---|---|
 | `GET /nexus` | All Central Nexus widget data, computed from stored records |
 | `GET /search?q=` | Full-text search across every record type (SQLite FTS5) |
-| `POST /capture` | Quick Capture: task, activity, idea, research note, accomplishment |
+| `POST /capture` | Gestalt Insight (quick capture): task, activity, idea, research note, accomplishment |
 | `GET /notifications` | Overdue / due-soon tasks, draft CVs and expiring licences |
 | `GET/PUT /profile` | Professional profile |
 | `GET/PUT /preferences` | Widget layout, panels, theme, paper size, notifications and alarm sound |

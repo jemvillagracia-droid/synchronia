@@ -78,3 +78,42 @@ export async function playCue(cue: 'warning' | 'restored' | 'engage', volume = 7
     return true;
   } catch { return false; }
 }
+
+// ── Music while the timer runs: the same march, quieter, on its own channel (so the end alarm and the warning calls
+// still sound over it), looping for as long as the countdown lasts. Turned on and off at any moment.
+let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let musicWanted = false;
+const musicListeners = new Set<(on: boolean) => void>();
+const musicEmit = () => musicListeners.forEach((f) => f(!!music));
+export const onMusicChange = (f: (on: boolean) => void) => { musicListeners.add(f); return () => { musicListeners.delete(f); }; };
+export const musicPlaying = () => !!music;
+
+/** Starts the music (fading in). Resolves false if this computer cannot play sound right now. */
+export async function playMusic(volume = 70) {
+  musicWanted = true;
+  if (music) { setMusicVolume(volume); return true; }
+  try {
+    const a = await running(); if (!a) return false; const buf = await load('loop');
+    if (!musicWanted || music) return !!music; // turned off (or started) while loading
+    const src = a.createBufferSource(); src.buffer = buf; src.loop = true; src.loopStart = 0; src.loopEnd = buf.duration;
+    const gain = a.createGain(); const t = a.currentTime;
+    gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(gainOf(volume) * 0.6, t + 1.2);
+    src.connect(gain); gain.connect(a.destination); src.start(t);
+    music = { src, gain }; musicEmit();
+    return true;
+  } catch { return false; }
+}
+export function setMusicVolume(volume: number) {
+  if (!music || !ctx) return; const t = ctx.currentTime;
+  music.gain.gain.cancelScheduledValues(t); music.gain.gain.setTargetAtTime(gainOf(volume) * 0.6, t, 0.1);
+}
+/** Fades the music out. */
+export function stopMusic(fade = 0.8) {
+  musicWanted = false;
+  if (!music || !ctx) return;
+  const { src, gain } = music; music = null;
+  const t = ctx.currentTime; const f = Math.max(0.02, fade);
+  gain.gain.cancelScheduledValues(t); gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t); gain.gain.exponentialRampToValueAtTime(0.0001, t + f);
+  try { src.stop(t + f + 0.02); } catch { /* already stopped */ }
+  musicEmit();
+}

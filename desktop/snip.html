@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self'">
+<title>Capture</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; cursor: crosshair; user-select: none; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #shot { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+  #dim { position: fixed; inset: 0; background: rgba(8, 6, 14, .45); }
+  #box { position: fixed; display: none; outline: 2px solid #a78bfa; box-shadow: 0 0 0 100vmax rgba(8, 6, 14, .45); background: transparent; }
+  #box.on { display: block; } body.drag #dim { display: none; }
+  #size { position: absolute; left: 0; top: -26px; padding: 2px 8px; border-radius: 4px; background: #7c3aed; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #hint { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); padding: 8px 14px; border-radius: 8px; background: rgba(20, 16, 30, .92); color: #e9e5f5; border: 1px solid #5b4b8a; letter-spacing: .02em; pointer-events: none; }
+  #hint b { color: #c4b5fd; font-weight: 600; }
+</style></head>
+<body>
+<img id="shot" alt="" draggable="false"><div id="dim"></div>
+<div id="box"><span id="size"></span></div>
+<div id="hint">Drag to choose an area to copy · <b>Enter</b> whole screen · <b>Esc</b> cancel</div>
+<script src="snip.js"></script>
+</body></html>

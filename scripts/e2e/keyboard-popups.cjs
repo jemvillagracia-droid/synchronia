@@ -66,11 +66,11 @@ const ok = (name, cond, extra = '') => { results.push({ name, ok: !!cond }); con
     ok('Edit record: Escape with unsaved changes asks first (accepted) and closes', (await open()) === 0);
   }
 
-  // 2. Quick Capture
+  // 2. Gestalt Insight
   await w.locator('.topbar').getByRole('button', { name: /capture/i }).first().click(); await w.waitForSelector('.overlay');
-  await exercise('Quick Capture', w.locator('.overlay textarea').first());
+  await exercise('Gestalt Insight', w.locator('.overlay textarea').first());
   await w.locator('.overlay textarea').first().click(); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(800);
-  ok('Quick Capture: Ctrl+Enter captures', (await open()) === 0 || (await w.locator('.toast').allInnerTexts()).some((t) => /captur|saved|added/i.test(t)));
+  ok('Gestalt Insight: Ctrl+Enter captures', (await open()) === 0 || (await w.locator('.toast').allInnerTexts()).some((t) => /captur|saved|added/i.test(t)));
   if (await open()) { await w.keyboard.press('Escape'); }
 
   // 3. Search palette (Ctrl+K)
@@ -92,7 +92,7 @@ const ok = (name, cond, extra = '') => { results.push({ name, ok: !!cond }); con
   // 5. Typing the global shortcut letters outside fields still works, inside fields never fires
   await go('/'); await w.waitForTimeout(300);
   await w.keyboard.press('c'); await w.waitForTimeout(300);
-  ok('Shortcut C opens Quick Capture when not typing', (await open()) === 1);
+  ok('Shortcut C opens Gestalt Insight when not typing', (await open()) === 1);
   const cap = w.locator('.overlay textarea').first(); await cap.click(); await w.keyboard.type('c / C');
   ok('Shortcut letters typed inside a field stay text', (await open()) === 1 && (await cap.inputValue()).includes('c / C'));
   await w.keyboard.press('Escape');

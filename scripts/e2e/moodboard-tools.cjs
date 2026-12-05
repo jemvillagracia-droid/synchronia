@@ -29,12 +29,12 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
 
   // ── Boards: New board, the limit of ten
   await go('/moodboard');
-  ok('Board list counts the infinite boards', await w.waitForFunction(() => /\d+ of 10/.test(document.querySelector('main')?.textContent || ''), null, { timeout: 10000 }).then(() => true).catch(() => false));
+  ok('Board list counts the infinite boards', await w.waitForFunction(() => /\d+ of 30/.test(document.querySelector('main')?.textContent || ''), null, { timeout: 10000 }).then(() => true).catch(() => false));
   await w.getByRole('button', { name: 'New board' }).first().click(); await answer('Thesis');
   await w.waitForSelector('.mb-stage');
   const B = Number(w.url().split('/moodboard/')[1]);
   ok('New board makes a board and opens it', (await w.locator('.mb-title').textContent()) === 'Thesis');
-  ok('Tool rail shows all fourteen tools', (await w.locator('.mb-rail .mb-tool').count()) === 14);
+  ok('Tool rail shows all thirty tools', (await w.locator('.mb-rail .mb-tool').count()) === 30);
 
   // ── Every tool by clicking the rail
   for (const t of ['Note', 'Text', 'Heading', 'To-do', 'Column', 'Colour', 'Line', 'Sketch', 'Board']) { await w.locator('.mb-rail').getByRole('button', { name: t, exact: true }).click(); await w.waitForTimeout(350); await key('Escape'); }
@@ -67,6 +67,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Colour swatch saves its colour and name', sw2.color === '#3ec98d' && sw2.text === 'Growth green', JSON.stringify([sw2.color, sw2.text]));
   // ── Sketch: draw a stroke
   const sk = (await items(B)).find((i) => i.kind === 'sketch');
+  await w.locator('.mb-stage').click({ position: { x: 6, y: 6 } }); await key('Escape'); await key('F'); await w.waitForTimeout(500);
   await w.locator(`[data-card="${sk.id}"] svg`).dblclick();
   const sb = await w.locator(`[data-card="${sk.id}"] svg.mb-sketch`).boundingBox();
   const sy = sb.y + sb.height * 0.7; await w.mouse.move(sb.x + 30, sy); await w.mouse.down(); for (let i = 1; i <= 12; i++) await w.mouse.move(sb.x + 30 + i * 12, sy + Math.sin(i / 2) * 25); await w.mouse.up(); await w.waitForTimeout(700);
@@ -183,11 +184,11 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('A deleted board can be brought back with its cards', (await items(spare.id))?.[0]?.text === 'Survives deletion');
   await api('DELETE', `/moodboards/${spare.id}`);
 
-  // ── The tenth board, then the limit
-  for (let i = 0; i < 8; i++) await api('POST', '/moodboards', { title: `Board ${i}` });
+  // ── The thirtieth board, then the limit
+  for (let i = 0; i < 28; i++) await api('POST', '/moodboards', { title: `Board ${i}` });
   await go('/calendar'); await go('/moodboard'); await w.waitForSelector('.res-card'); await w.waitForTimeout(600);
-  ok('At ten boards, New board is turned off and says why', await w.getByRole('button', { name: 'New board' }).first().isDisabled() && (await w.locator('main').innerText()).includes('All 10 infinite boards are in use'));
-  ok('The server refuses an eleventh', (await api('POST', '/moodboards', { title: 'Eleven' })).status === 422);
+  ok('At thirty boards, New board is turned off and says why', await w.getByRole('button', { name: 'New board' }).first().isDisabled() && (await w.locator('main').innerText()).includes('All 30 infinite boards are in use'));
+  ok('The server refuses a thirty-first', (await api('POST', '/moodboards', { title: 'Thirty-one' })).status === 422);
 
   const real = errors.filter((e) => !/favicon|ResizeObserver|status of 422/.test(e));
   ok('No page errors', real.length === 0, real.slice(0, 3).join(' | '));

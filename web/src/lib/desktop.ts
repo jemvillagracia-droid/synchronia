@@ -15,8 +15,14 @@ export interface DesktopBridge {
   notify?: (title: string, body: string) => Promise<boolean>;
   /** Native editing command (same as the keyboard shortcut). */
   edit?: (action: 'cut' | 'copy' | 'paste' | 'pasteAndMatchStyle' | 'selectAll' | 'undo' | 'redo' | 'delete') => Promise<void>;
+  /** Capture: drag over the screen; the area is copied to the clipboard as a picture. */
+  capture?: () => Promise<CaptureResult>;
+  /** The result of a capture started from the global shortcut (Ctrl+Shift+Alt+S). */
+  onCaptured?: (cb: (r: CaptureResult) => void) => () => void;
   onDownload: (cb: (info: { state: 'completed' | 'cancelled' | 'interrupted'; name: string; path?: string }) => void) => () => void;
 }
+
+export type CaptureResult = { ok: true; width: number; height: number; whole: 'screen' | 'window' } | { ok: false; reason: 'busy' | 'unavailable' | 'cancelled' };
 
 export const desktop: DesktopBridge | null = (window as unknown as { synchronia?: DesktopBridge }).synchronia ?? null;
 

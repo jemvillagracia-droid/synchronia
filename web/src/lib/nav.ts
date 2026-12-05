@@ -28,6 +28,7 @@ export const NAV: NavGroup[] = [
   ] },
   { label: 'System', items: [
     { id: 'settings', label: 'Settings', to: '/settings', icon: 'settings' },
+    { id: 'syscheck', label: 'System Check', to: '/system-check', icon: 'pulse' },
   ] },
 ];
 

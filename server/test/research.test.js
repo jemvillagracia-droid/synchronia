@@ -287,17 +287,22 @@ test('moodboards: one per place of work; notes, stored pictures and links; searc
   assert.equal((await call('GET', '/moodboards/for?type=courses&id=99999')).status, 404);
 });
 
-test('moodboards: up to 10 infinite boards; rename and delete; batch paste; every tool kind; columns; undo', async () => {
+test('moodboards: up to 30 infinite boards; rename and delete; batch paste; every tool kind; columns; undo', async () => {
   const g = (await call('GET', '/moodboards/for?type=general')).body.board;
   const made = [];
-  for (let i = 0; i < 20; i++) { const r = await call('POST', '/moodboards', { title: `Board ${i}` }); if (r.status !== 201) { assert.equal(r.status, 422); assert.match(r.body.error || JSON.stringify(r.body), /up to 10/); break; } made.push(r.body); }
-  assert.equal(made.length, 9, 'General plus nine new boards make ten');
-  assert.deepEqual((await call('GET', '/moodboards/limits')).body, { free_boards: 10, limit: 10 });
+  for (let i = 0; i < 40; i++) { const r = await call('POST', '/moodboards', { title: `Board ${i}` }); if (r.status !== 201) { assert.equal(r.status, 422); assert.match(r.body.error || JSON.stringify(r.body), /up to 30/); break; } made.push(r.body); }
+  assert.equal(made.length, 29, 'General plus 29 new boards make thirty');
+  assert.deepEqual((await call('GET', '/moodboards/limits')).body, { free_boards: 30, limit: 30 });
   assert.equal((await call('PATCH', `/moodboards/${made[0].id}`, { title: 'Thesis ideas' })).body.title, 'Thesis ideas');
   assert.equal((await call('PATCH', `/moodboards/${made[0].id}`, { title: '  ' })).status, 422);
   assert.equal((await call('DELETE', `/moodboards/${g.id}`)).status, 422, 'the General board stays');
   const b = made[1].id;
   // Every tool kind
+  // A reference keeps its citation style (the word "style" also names heading sizes on text cards)
+  const ref = (await call('POST', `/moodboards/${b}/items`, { kind: 'cite', data: { au: 'Santos, M.', style: 'apa' } })).body;
+  for (const st of ['mla', 'chicago', 'apa']) assert.equal(JSON.parse((await call('PATCH', `/moodboards/items/${ref.id}`, { data: { au: 'Santos, M.', style: st } })).body.data).style, st);
+  assert.equal(JSON.parse((await call('PATCH', `/moodboards/items/${ref.id}`, { data: { style: 'h1' } })).body.data).style, undefined, 'unknown styles are dropped');
+  await call('DELETE', `/moodboards/items/${ref.id}`);
   const col = (await call('POST', `/moodboards/${b}/items`, { kind: 'column', text: 'Sources', x: 0, y: 0, w: 280, h: 140 })).body;
   const todo = await call('POST', `/moodboards/${b}/items`, { kind: 'todo', text: 'Next', data: { items: [{ t: 'Email the panel', done: false }, { t: 'Book room', done: true }] }, parent_id: col.id });
   assert.equal(todo.status, 201); assert.equal(todo.body.parent_id, col.id);
@@ -344,10 +349,15 @@ test('moodboards: up to 10 infinite boards; rename and delete; batch paste; ever
   // Tables, comments, titled pictures, connectors and colour options
   const b2 = made[4].id;
   const tb = (await call('POST', `/moodboards/${b2}/items`, { kind: 'table' })).body;
-  assert.deepEqual(JSON.parse(tb.data), { rows: [['', '', ''], ['', '', ''], ['', '', '']], head: true }, 'a new table is 3 by 3 with a header row');
+  assert.deepEqual(JSON.parse(tb.data), { nr: 3, nc: 3, cells: {}, head: true }, 'a new table is 3 by 3 with a header row');
   const tb2 = (await call('PATCH', `/moodboards/items/${tb.id}`, { data: { rows: [['Term', 'Meaning'], ['OBE', 'Outcomes-based education', 'extra']], head: false } })).body;
-  assert.deepEqual(JSON.parse(tb2.data).rows[0], ['Term', 'Meaning', ''], 'short rows are filled out to the widest');
-  assert.equal(JSON.parse(tb2.data).head, false);
+  assert.deepEqual(JSON.parse(tb2.data), { nr: 2, nc: 3, cells: { '0:0': 'Term', '0:1': 'Meaning', '1:0': 'OBE', '1:1': 'Outcomes-based education', '1:2': 'extra' }, head: false }, 'the earlier list-of-rows form becomes filled cells');
+  const big = JSON.parse((await call('PATCH', `/moodboards/items/${tb.id}`, { data: { nr: 10000, nc: 10000, cells: { '9999:9999': 'last', '10000:0': 'too far', '0:10000': 'too wide', '1:1': 'Outcomes-based education' }, head: true, cw: { 0: 20, 1: 5000, 20000: 90 } } })).body.data);
+  assert.equal(big.nr, 10000); assert.equal(big.nc, 10000);
+  assert.deepEqual(big.cells, { '9999:9999': 'last', '1:1': 'Outcomes-based education' }, 'cells up to row and column 10,000 are kept; beyond are dropped');
+  assert.deepEqual(big.cw, { 0: 40, 1: 1200 }, 'column widths are kept within 40 to 1,200');
+  const over = JSON.parse((await call('PATCH', `/moodboards/items/${tb.id}`, { data: { nr: 99999, nc: 0, cells: { '1:1': 'Outcomes-based education' } } })).body.data);
+  assert.equal(over.nr, 10000, 'rows are capped at 10,000'); assert.equal(over.nc, 2, 'columns grow to fit the filled cells');
   assert.ok(JSON.stringify((await call('GET', '/search?q=Outcomes-based')).body).includes('Moodboard'), 'table cells are searchable');
   const cm = (await call('POST', `/moodboards/${b2}/items`, { kind: 'comment', text: 'Check this source', data: { resolved: true } })).body;
   assert.equal(JSON.parse(cm.data).resolved, true);

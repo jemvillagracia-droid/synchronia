@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createPdfRenderer } from './pdf.mjs';
+import { registerCapture } from './snip.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const isDev = !app.isPackaged;
@@ -128,6 +129,7 @@ if (!app.requestSingleInstanceLock()) {
       item.once('done', (_ev, state) => win?.webContents.send('synchronia:download', { state, name, path: target }));
     });
   }
+  registerCapture(() => win);
   ipcMain.on('synchronia:info', (e) => { e.returnValue = { version: app.getVersion(), dataDir, platform: process.platform }; });
 
   async function createWindow() {

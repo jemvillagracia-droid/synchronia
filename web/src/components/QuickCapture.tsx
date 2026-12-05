@@ -81,15 +81,15 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Overlay onClose={onClose} label="Quick Capture">
+    <Overlay onClose={onClose} label="Gestalt Insight">
       <form className="modal" onSubmit={submit}>
         <div className="modal-head">
           <Icon name="bolt" size={18} />
-          <h2>Quick Capture</h2>
+          <h2>Gestalt Insight</h2>
           <button type="button" className="icon-btn sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="modal-body">
-          <div className="seg" role="group" aria-label="What are you capturing?">
+          <div className="seg" role="group" aria-label="What kind of insight?">
             {KINDS.map((k) => (
               <button key={k.id} type="button" aria-pressed={kind === k.id}
                 onClick={() => { setKind(k.id); if (k.id !== 'task' && module === 'cv') setModule('general'); }}>{k.label}</button>
@@ -140,11 +140,11 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
         <div className="modal-foot">
           <label className="checkline">
             <input type="checkbox" className="check" checked={keepOpen} onChange={(e) => setKeepOpen(e.target.checked)} />
-            Capture another
+            Add another
           </label>
           <div className="row">
             <span className="kbd hide-mobile">Ctrl ↵</span>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Capture'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save insight'}</button>
           </div>
         </div>
       </form>

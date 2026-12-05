@@ -35,32 +35,69 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await reopen(B);
   ok('Rail has Table, Figure and Comment', await rail('Table').count() === 1 && await rail('Figure').count() === 1 && await rail('Comment').count() === 1);
 
-  // ── Table: type, Tab across, Tab past the end adds a row; toolbar adds a column; header row
+  // ── Table: a spreadsheet-like grid. Type, Tab across, Tab past the end adds a row; toolbar adds a column; header row
   await rail('Table').click(); await w.waitForTimeout(700);
   let tb = (await items(B)).find((i) => i.kind === 'table');
-  ok('Table tool adds a 3 × 3 table with a header row', tb && tb.data.rows.length === 3 && tb.data.rows[0].length === 3 && tb.data.head === true);
+  ok('Table tool adds a 3 × 3 table with a header row', tb && tb.data.nr === 3 && tb.data.nc === 3 && tb.data.head === true, JSON.stringify(tb?.data));
   const tl = w.locator(`[data-card="${tb.id}"]`);
-  await tl.locator('[data-cell="0-0"]').click();
+  await tl.locator('[data-rc="0:0"]').click();
   await w.keyboard.type('Term'); await key('Tab'); await w.keyboard.type('Meaning'); await key('Tab'); await w.keyboard.type('Source');
   await key('Tab'); await w.keyboard.type('OBE');
   for (let i = 0; i < 6; i++) await key('Tab');
   await w.keyboard.type('CMO'); await w.waitForTimeout(900);
   tb = await one(B, tb.id);
-  ok('Typing in cells saves; Tab moves across and adds a row at the end', tb.data.rows[0].join('|') === 'Term|Meaning|Source' && tb.data.rows[1][0] === 'OBE' && tb.data.rows.length === 4 && tb.data.rows[3][0] === 'CMO', JSON.stringify(tb.data.rows));
-  ok('Selecting a table shows its tools', await bar().getByRole('button', { name: 'Column', exact: true }).count() === 1);
+  const C = tb.data.cells;
+  ok('Typing in cells saves (even before leaving the cell); Tab moves across and adds a row at the end', C['0:0'] === 'Term' && C['0:1'] === 'Meaning' && C['0:2'] === 'Source' && C['1:0'] === 'OBE' && tb.data.nr === 4 && C['3:0'] === 'CMO', JSON.stringify(tb.data));
+  await key('Enter'); await w.waitForTimeout(300);
+  ok('Selecting a table shows its tools', await bar().getByRole('button', { name: 'Column', exact: true }).count() === 1 && await bar().getByRole('button', { name: 'Size…' }).count() === 1);
+  await tl.locator('[data-rc="3:0"]').click();
   await bar().getByRole('button', { name: 'Column', exact: true }).click(); await w.waitForTimeout(600);
   await bar().getByRole('button', { name: 'Header row' }).click(); await w.waitForTimeout(600);
   tb = await one(B, tb.id);
-  ok('Add a column, and turn the header row off', tb.data.rows.every((r) => r.length === 4) && tb.data.head === false, JSON.stringify([tb.data.rows[0], tb.data.head]));
+  ok('Add a column beside the chosen cell, and turn the header row off', tb.data.nc === 4 && tb.data.head === false && !tb.data.cells['0:1'] && tb.data.cells['0:2'] === 'Meaning' && tb.data.cells['0:3'] === 'Source', JSON.stringify(tb.data));
   await bar().getByRole('button', { name: /− Row/ }).click(); await w.waitForTimeout(600);
-  ok('Remove the last row', (await one(B, tb.id)).data.rows.length === 3);
+  tb = await one(B, tb.id);
+  ok('Remove the chosen row (Enter on the last row had added one)', tb.data.nr === 4 && !tb.data.cells['3:0'], JSON.stringify(tb.data));
+  // Arrows, Shift+arrows for a range, copy and paste inside the table, Delete clears, Esc while writing puts the old text back
+  await tl.locator('[data-rc="0:2"]').click(); await key('Right', ['shift']); await key('C', ['control']); await w.waitForTimeout(200);
+  const rc = await app.evaluate(({ clipboard }) => clipboard.readText()); ok('Copying a range of cells gives tab-separated text', rc === 'Meaning\tSource', JSON.stringify(rc));
+  await key('Down'); await key('Down'); await key('V', ['control']); await w.waitForTimeout(800);
+  tb = await one(B, tb.id);
+  ok('Pasting cells writes them from the chosen cell', tb.data.cells['2:2'] === 'Meaning' && tb.data.cells['2:3'] === 'Source', JSON.stringify(tb.data.cells));
+  await key('Delete'); await w.waitForTimeout(800);
+  ok('Delete clears the chosen cells', !(await one(B, tb.id)).data.cells['2:2']);
+  await tl.locator('[data-rc="0:0"]').click(); await key('F2'); await w.keyboard.type(' typo'); await key('Escape'); await w.waitForTimeout(800);
+  ok('Esc while writing in a cell puts back what was there', (await one(B, tb.id)).data.cells['0:0'] === 'Term');
+  ok('The chosen cell is not mistaken for board keys (no card was added or moved)', (await items(B)).length === 1);
+  // 10,000 × 10,000
+  await bar().getByRole('button', { name: 'Size…' }).click(); await w.waitForSelector('.overlay input');
+  await w.locator('.overlay input').fill('10000 × 10000'); await w.keyboard.press('Enter'); await w.waitForTimeout(900);
+  tb = await one(B, tb.id);
+  ok('Size… sets 10,000 rows and 10,000 columns', tb.data.nr === 10000 && tb.data.nc === 10000, JSON.stringify([tb.data.nr, tb.data.nc]));
+  await bar().getByRole('button', { name: 'Size…' }).click(); await w.waitForSelector('.overlay input');
+  await w.locator('.overlay input').fill('10001 × 5'); await w.keyboard.press('Enter'); await w.waitForTimeout(500);
+  ok('More than 10,000 is refused with a reason', (await one(B, tb.id)).data.nr === 10000 && /up to 10,000/.test(await w.locator('.toast').last().innerText().catch(() => '')));
+  const drawn = await tl.locator('.mb-gc').count();
+  ok('Only the cells on screen are drawn', drawn > 6 && drawn < 700, String(drawn));
+  await tl.locator('[data-rc="1:0"]').click(); await key('End', ['control']); await w.waitForTimeout(400);
+  await w.keyboard.type('Last cell'); await key('Return'); await w.waitForTimeout(900);
+  tb = await one(B, tb.id);
+  ok('Ctrl+End goes to the last cell, which can be written in', tb.data.cells['9999:9999'] === 'Last cell' && await tl.locator('[data-rc="9999:9999"]').count() === 1);
+  ok('A cell past 10,000 is never made (Enter on the last row stays put)', tb.data.nr === 10000);
+  await w.locator('.mb-stage').hover({ position: { x: 300, y: 300 } });
+  const tableBox = await tl.boundingBox();
+  await w.mouse.move(tableBox.x + 100, tableBox.y + 120); const st0 = await w.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.startsWith('moodboard-view-')) || ''));
+  const sc0 = await tl.locator('.mb-grid').evaluate((e) => e.scrollTop);
+  await w.mouse.wheel(0, -600); await w.waitForTimeout(500);
+  ok('Scrolling over a table scrolls the table, not the board', (await tl.locator('.mb-grid').evaluate((e) => e.scrollTop)) < sc0, String(sc0));
   await clear();
 
   // Spreadsheet cells pasted onto the board become a table
   await app.evaluate(({ clipboard }) => clipboard.writeText('Week\tTopic\n1\tOrientation\n2\tResearch ethics'));
-  await w.locator('.mb-stage').click({ position: { x: 700, y: 520 } }); await key('V', ['control']); await w.waitForTimeout(1000);
+  await api('PATCH', `/moodboards/items/${tb.id}`, { x: 4000, y: 4000 }); await go('/calendar'); await go(`/moodboard/${B}`); await w.waitForSelector('.mb-stage'); await w.waitForTimeout(500);
+  await w.locator('.mb-stage').click({ position: { x: 700, y: 620 } }); await key('V', ['control']); await w.waitForTimeout(1000);
   const pasted = (await items(B)).filter((i) => i.kind === 'table').find((i) => i.id !== tb.id);
-  ok('Pasted spreadsheet cells make a table', pasted && JSON.stringify(pasted.data.rows) === JSON.stringify([['Week', 'Topic'], ['1', 'Orientation'], ['2', 'Research ethics']]), JSON.stringify(pasted?.data));
+  ok('Pasted spreadsheet cells make a table', pasted && pasted.data.nr === 3 && pasted.data.nc === 2 && JSON.stringify(pasted.data.cells) === JSON.stringify({ '0:0': 'Week', '0:1': 'Topic', '1:0': '1', '1:1': 'Orientation', '2:0': '2', '2:1': 'Research ethics' }), JSON.stringify(pasted?.data));
   await clear();
 
   // ── To-do tools: hide done, remove a task, tick all

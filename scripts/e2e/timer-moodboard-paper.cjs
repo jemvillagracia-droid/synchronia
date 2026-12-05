@@ -1,7 +1,7 @@
 // Command Center additions and PDF paper sizes, in the real app:
 //   npm run build && xvfb-run -a node scripts/e2e/timer-moodboard-paper.cjs   (Linux; on Windows omit xvfb-run)
 // Covers calendar quick entry (from the Nexus day cells too), the System Timer (warning, system down, recharge,
-// full screen), the moodboard (Quick Capture → board, notes, colours, delete and undo) and PDF exports at every
+// full screen), the moodboard (Gestalt Insight → board, notes, colours, delete and undo) and PDF exports at every
 // paper size (page size, and no text outside the page).
 const { _electron } = require('playwright');
 const fs = require('fs'); const path = require('path'); const { execFileSync } = require('child_process');
@@ -70,14 +70,14 @@ const PT = { letter: [612, 792], folio: [612, 936], a4: [595.3, 841.9], legal: [
   await w.screenshot({ path: S + '/shots/timer-theme.png' });
   await api('PUT', '/preferences', { theme: 'violet' }); await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'violet'));
 
-  // ── Moodboard via Quick Capture, on the research project being worked on
+  // ── Moodboard via Gestalt Insight, on the research project being worked on
   const p = (await api('POST', '/records/research_projects', { title: 'Blended learning readiness' })).body;
   await go(`/research/projects/${p.id}`); await w.waitForSelector('#stage');
-  await w.locator('.topbar').getByRole('button', { name: 'Capture' }).click();
-  await w.waitForSelector('.overlay'); await w.getByRole('dialog', { name: 'Quick Capture' }).getByRole('button', { name: 'Moodboard', exact: true }).click();
+  await w.locator('.topbar').getByRole('button', { name: 'Gestalt Insight' }).click();
+  await w.waitForSelector('.overlay'); await w.getByRole('dialog', { name: 'Gestalt Insight' }).getByRole('button', { name: 'Moodboard', exact: true }).click();
   await w.locator('.overlay [data-autofocus]').first().fill('Use photovoice with learners'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(900);
   const b = (await api('GET', `/moodboards/for?type=research_projects&id=${p.id}`)).body;
-  ok('Quick Capture pins the idea on the moodboard of the project being worked on', JSON.stringify(b).includes('Use photovoice with learners'));
+  ok('Gestalt Insight pins the idea on the moodboard of the project being worked on', JSON.stringify(b).includes('Use photovoice with learners'));
   await w.locator('#main').getByRole('button', { name: 'Moodboard' }).click(); await w.waitForSelector('.mb-stage', { timeout: 10000 });
   ok('Project page opens its moodboard', (await w.locator('.mb-card').count()) === 1);
   await w.getByRole('button', { name: 'Note', exact: true }).click(); await w.waitForTimeout(600);

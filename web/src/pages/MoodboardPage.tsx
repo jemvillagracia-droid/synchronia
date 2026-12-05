@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, dataChanged } from '../lib/api';
@@ -6,18 +6,21 @@ import { relTime } from '../lib/format';
 import { storePicture } from '../lib/docImages';
 import { desktop } from '../lib/desktop';
 import { useApp } from '../components/AppContext';
+import { TEMPLATES, previewBoxes, type Template } from '../lib/mbTemplates';
 import { Icon } from '../components/Icon';
 import { askText } from '../components/AskText';
 import { Overlay } from '../components/Overlay';
+import { ExtraCard, focusWhen, EXTRA_KINDS, SHAPES, SHAPE_NAMES, STICKERS, citeText, type ExtraKind, type XData, type Shape } from '../components/MbCards';
+import { TableGrid, tableOf, tableData, tableFit, tableEdit, tableCursor, tableTSV, tableWords, parseTSV, tablePut, T_MAX, type Table, type TableOp } from '../components/MbTable';
 
-type Kind = 'note' | 'image' | 'link' | 'heading' | 'todo' | 'column' | 'board' | 'swatch' | 'line' | 'sketch' | 'table' | 'comment';
+type Kind = 'note' | 'image' | 'link' | 'heading' | 'todo' | 'column' | 'board' | 'swatch' | 'line' | 'sketch' | 'table' | 'comment' | ExtraKind;
 interface Todo { t: string; done: boolean }
 interface Stroke { d: string; c: string; w: number }
-interface Data {
+interface Data extends XData {
   items?: Todo[]; hideDone?: boolean;
   dx?: number; dy?: number; arrow?: boolean; start?: boolean; dash?: 'dash' | 'dot'; width?: number; bend?: number; from?: number; to?: number; from_ref?: string; to_ref?: string;
   paths?: Stroke[]; vw?: number; vh?: number; board_id?: number | null;
-  rows?: string[][]; head?: boolean; caption?: boolean; resolved?: boolean;
+  rows?: string[][]; nr?: number; nc?: number; cells?: Record<string, string>; cw?: Record<number, number>; head?: boolean; caption?: boolean; resolved?: boolean; ar?: number;
 }
 interface Item { id: number; kind: Kind; x: number; y: number; w: number; h: number; z: number; color: string | null; text: string | null; image_src: string | null; url: string | null; parent_id: number | null; data: Data }
 interface Board { id: number; title: string; context_type: string; context_id: number | null; items?: number; updated_at: string }
@@ -30,12 +33,16 @@ const isHex = (c?: string | null) => !!c && /^#[0-9a-f]{6}$/i.test(c);
 /** The colour a card's name stands for, as a code (for lines, heading text and the custom colour picker). */
 const hexOf = (c?: string | null) => (isHex(c) ? c! : LINE_HEX[c || ''] || '');
 /** Cards that take a colour, and how: a background tint, or the colour of the text or the line. */
-const TINTABLE: Kind[] = ['note', 'column', 'line', 'heading', 'todo', 'table', 'comment'];
+const TINTABLE: Kind[] = ['note', 'column', 'line', 'heading', 'todo', 'table', 'comment', 'quote', 'callout', 'date', 'progress', 'rating', 'shape', 'frame', 'timeline', 'stat', 'cite', 'divider', 'matrix', 'proscons'];
+/** Cards whose colour is drawn by the card itself (a shape's fill, a divider's line, a progress bar), not as a background. */
+const OWN_COLOUR: Kind[] = ['swatch', 'heading', 'shape', 'divider', 'progress', 'sticker', 'palette'];
 const LINE_WIDTHS = [1.5, 2.5, 4, 7];
+/** Cards that grow taller while their words are written. */
+const GROWS: Kind[] = ['note', 'heading', 'comment', 'todo', 'link', 'quote', 'callout', 'code', 'timeline', 'proscons'];
 const PENS = ['#e8e8ee', '#a56eff', '#f3c623', '#e0559b', '#3ec98d', '#3d7fe6', '#ff4d5e'];
 const CONTEXT: Record<string, string> = { general: 'General', custom: 'Infinite board', research_projects: 'Research project', courses: 'Course', syllabi: 'Syllabus' };
 const FREE = ['general', 'custom'];
-export const BOARD_LIMIT = 10;
+export const BOARD_LIMIT = 30;
 const CLIP_TYPE = 'application/x-synchronia-cards';
 const TOOL_TYPE = 'application/x-synchronia-tool';
 /** Marks a tool used by clicking the rail (no point given): the card goes to the nearest free place. */
@@ -44,20 +51,36 @@ const COL_HEAD = 46; const COL_PAD = 10; const COL_GAP = 8;
 
 /** The tools of the rail, in order. Each makes one kind of card where it is dropped (or in the middle when clicked). */
 const TOOLS = [
-  { id: 'note', label: 'Note', key: 'N', icon: 'note', tip: 'A sticky note for an idea' },
-  { id: 'text', label: 'Text', key: 'T', icon: 'text', tip: 'Plain text, no background' },
-  { id: 'heading', label: 'Heading', key: 'H', icon: 'heading', tip: 'A large title to label part of the board' },
-  { id: 'todo', label: 'To-do', key: 'K', icon: 'todo', tip: 'A checklist' },
-  { id: 'table', label: 'Table', key: 'E', icon: 'table', tip: 'A grid of rows and columns; Tab moves between cells' },
-  { id: 'link', label: 'Link', key: 'L', icon: 'link', tip: 'A web address' },
-  { id: 'picture', label: 'Picture', key: 'P', icon: 'image', tip: 'Upload pictures (or paste and drop them)' },
-  { id: 'figure', label: 'Figure', key: 'I', icon: 'figure', tip: 'A picture with a title underneath, like an encyclopedia picture' },
-  { id: 'comment', label: 'Comment', key: 'M', icon: 'comment', tip: 'A comment to mark something to check or change' },
-  { id: 'column', label: 'Column', key: 'U', icon: 'column', tip: 'Holds cards in a tidy stack; drag cards in and out' },
-  { id: 'board', label: 'Board', key: 'B', icon: 'boards', tip: 'A card that opens another board' },
-  { id: 'swatch', label: 'Colour', key: 'W', icon: 'swatch', tip: 'A colour swatch for a palette' },
-  { id: 'line', label: 'Line', key: 'A', icon: 'arrow', tip: 'A line or arrow; drag its ends onto cards to join them' },
-  { id: 'sketch', label: 'Sketch', key: 'D', icon: 'pen', tip: 'Draw by hand' },
+  { id: 'note', label: 'Note', key: 'N', icon: 'note', group: 'Write', tip: 'A sticky note for an idea' },
+  { id: 'text', label: 'Text', key: 'T', icon: 'text', group: 'Write', tip: 'Plain text, no background' },
+  { id: 'heading', label: 'Heading', key: 'H', icon: 'heading', group: 'Write', tip: 'A large title to label part of the board' },
+  { id: 'quote', label: 'Quote', key: 'Q', icon: 'quote', group: 'Write', tip: 'A quotation with who said it' },
+  { id: 'callout', label: 'Callout', key: 'Shift+N', icon: 'callout', group: 'Write', tip: 'A highlighted remark with a symbol (tip, warning, done…)' },
+  { id: 'code', label: 'Code', key: 'X', icon: 'code', group: 'Write', tip: 'Code or a formula in a fixed-width font' },
+  { id: 'comment', label: 'Comment', key: 'M', icon: 'comment', group: 'Write', tip: 'A comment to mark something to check or change' },
+  { id: 'cite', label: 'Reference', key: 'Shift+L', icon: 'book', group: 'Write', tip: 'A source written as an APA, MLA or Chicago reference' },
+  { id: 'todo', label: 'To-do', key: 'K', icon: 'todo', group: 'Plan', tip: 'A checklist' },
+  { id: 'table', label: 'Table', key: 'E', icon: 'table', group: 'Plan', tip: 'A spreadsheet-like grid, up to 10,000 rows and 10,000 columns' },
+  { id: 'date', label: 'Date', key: 'J', icon: 'calendar', group: 'Plan', tip: 'A deadline or event, with the days left' },
+  { id: 'timeline', label: 'Timeline', key: 'V', icon: 'timeline', group: 'Plan', tip: 'Dated steps along a line' },
+  { id: 'progress', label: 'Progress', key: 'Shift+K', icon: 'progress', group: 'Plan', tip: 'A progress bar, 0 to 100%' },
+  { id: 'stat', label: 'Number', key: 'Y', icon: 'stat', group: 'Plan', tip: 'A key number with what it measures and how it changed' },
+  { id: 'rating', label: 'Rating', key: 'R', icon: 'star', group: 'Plan', tip: 'Zero to five stars' },
+  { id: 'matrix', label: 'Matrix', key: 'Shift+E', icon: 'matrix', group: 'Plan', tip: 'Four quarters, such as a SWOT or urgent/important grid' },
+  { id: 'proscons', label: 'Pros/cons', key: 'Shift+U', icon: 'proscons', group: 'Plan', tip: 'Two lists side by side: for and against' },
+  { id: 'link', label: 'Link', key: 'L', icon: 'link', group: 'Media', tip: 'A web address' },
+  { id: 'picture', label: 'Picture', key: 'P', icon: 'image', group: 'Media', tip: 'Upload pictures (or paste and drop them)' },
+  { id: 'figure', label: 'Figure', key: 'I', icon: 'figure', group: 'Media', tip: 'A picture with a title underneath, like an encyclopedia picture' },
+  { id: 'swatch', label: 'Colour', key: 'W', icon: 'swatch', group: 'Media', tip: 'A colour swatch for a palette' },
+  { id: 'palette', label: 'Palette', key: 'Shift+W', icon: 'palette', group: 'Media', tip: 'A row of up to twelve colours' },
+  { id: 'sticker', label: 'Sticker', key: 'O', icon: 'sticker', group: 'Media', tip: 'A large symbol to mark or decorate' },
+  { id: 'sketch', label: 'Sketch', key: 'D', icon: 'pen', group: 'Media', tip: 'Draw by hand' },
+  { id: 'column', label: 'Column', key: 'U', icon: 'column', group: 'Arrange', tip: 'Holds cards in a tidy stack; drag cards in and out' },
+  { id: 'frame', label: 'Section', key: 'Z', icon: 'frame', group: 'Arrange', tip: 'A named area behind cards; moving it moves the cards inside' },
+  { id: 'board', label: 'Board', key: 'B', icon: 'boards', group: 'Arrange', tip: 'A card that opens another board' },
+  { id: 'line', label: 'Line', key: 'A', icon: 'arrow', group: 'Arrange', tip: 'A line or arrow; drag its ends onto cards to join them' },
+  { id: 'shape', label: 'Shape', key: 'S', icon: 'shape', group: 'Arrange', tip: 'A box, circle, diamond, star or cloud with text' },
+  { id: 'divider', label: 'Divider', key: 'Shift+H', icon: 'divider', group: 'Arrange', tip: 'A line across, with an optional label' },
 ] as const;
 type ToolId = typeof TOOLS[number]['id'];
 const PRESETS: Record<Exclude<ToolId, 'picture' | 'link' | 'figure'>, Partial<Item> & { kind: Kind }> = {
@@ -70,10 +93,54 @@ const PRESETS: Record<Exclude<ToolId, 'picture' | 'link' | 'figure'>, Partial<It
   swatch: { kind: 'swatch', color: '#8a3ffc', text: '', w: 140, h: 160 },
   line: { kind: 'line', w: 220, h: 20, data: { dx: 220, dy: 0, arrow: true } },
   sketch: { kind: 'sketch', w: 320, h: 240, data: { paths: [], vw: 320, vh: 240 } },
-  table: { kind: 'table', text: '', w: 420, h: 170, data: { rows: [['', '', ''], ['', '', ''], ['', '', '']], head: true } },
+  table: { kind: 'table', text: '', w: 400, h: 150, data: { nr: 3, nc: 3, cells: {}, head: true } },
   comment: { kind: 'comment', text: '', color: 'yellow', w: 240, h: 120 },
+  quote: { kind: 'quote', text: '', color: 'clear', w: 320, h: 150, data: {} },
+  callout: { kind: 'callout', text: '', color: 'blue', w: 300, h: 100, data: { icon: '💡' } },
+  code: { kind: 'code', text: '', w: 380, h: 200, data: {} },
+  cite: { kind: 'cite', text: '', w: 360, h: 260, data: { style: 'apa' } },
+  date: { kind: 'date', text: '', color: 'violet', w: 310, h: 124, data: { date: '' } },
+  timeline: { kind: 'timeline', text: '', w: 320, h: 230, data: { events: [{ d: '', t: '' }] } },
+  progress: { kind: 'progress', text: '', color: 'green', w: 280, h: 100, data: { value: 0 } },
+  stat: { kind: 'stat', text: '', color: 'violet', w: 220, h: 140, data: { value: '' } },
+  rating: { kind: 'rating', text: '', w: 240, h: 96, data: { value: 0 } },
+  matrix: { kind: 'matrix', text: 'SWOT', w: 460, h: 340, data: { q: ['', '', '', ''], ql: ['Strengths', 'Weaknesses', 'Opportunities', 'Threats'] } },
+  proscons: { kind: 'proscons', text: '', w: 420, h: 220, data: { pros: [''], cons: [''] } },
+  palette: { kind: 'palette', text: '', w: 360, h: 140, data: { colors: ['#8a3ffc', '#d02670', '#ff832b', '#f1c21b', '#24a148'] } },
+  sticker: { kind: 'sticker', text: '⭐', w: 110, h: 110 },
+  frame: { kind: 'frame', text: '', color: 'violet', w: 640, h: 420 },
+  shape: { kind: 'shape', text: '', color: 'violet', w: 200, h: 140, data: { shape: 'round' } },
+  divider: { kind: 'divider', text: '', color: 'violet', w: 600, h: 44 },
 };
 const CAPTION_H = 54;
+/** A card as plain words: for copying as text, search and the list of removed cards. */
+function cardText(c: Pick<Item, 'kind' | 'text' | 'url' | 'color' | 'data'>, sep = ' · '): string {
+  const d = c.data || {}; const j = (xs: (string | undefined | null | false)[]) => xs.filter(Boolean).join(sep);
+  switch (c.kind) {
+    case 'todo': return j([c.text, ...(d.items || []).map((i) => `${i.done ? '☑' : '☐'} ${i.t}`)]);
+    case 'table': return j([c.text, sep === '\n' ? tableTSV(tableOf(d)) : tableWords(d)]);
+    case 'swatch': return j([c.text, c.color?.toUpperCase()]);
+    case 'sketch': return `${(d.paths || []).length} strokes`;
+    case 'quote': return j([c.text && `“${c.text}”`, d.by && `— ${d.by}`]);
+    case 'callout': return j([d.icon, c.text]);
+    case 'date': return j([c.text, d.date, d.time, d.done && 'done']);
+    case 'progress': return j([c.text, `${Number(d.value) || 0}%`]);
+    case 'rating': return j([c.text, `${Number(d.value) || 0} / 5 stars`]);
+    case 'stat': return j([d.value as string, c.text, d.delta]);
+    case 'cite': return citeText(d);
+    case 'timeline': return j([c.text, ...(d.events || []).map((e) => `${e.done ? '✓ ' : ''}${e.d}${e.d && e.t ? ' — ' : ''}${e.t}`)]);
+    case 'matrix': return j([c.text, ...(d.q || []).map((q, i) => (d.ql?.[i] || q ? `${d.ql?.[i] || ''}: ${q}` : ''))]);
+    case 'palette': return j([c.text, ...(d.colors || []).map((x) => x.toUpperCase())]);
+    case 'proscons': return j([c.text, ...(d.pros || []).filter(Boolean).map((x) => `+ ${x}`), ...(d.cons || []).filter(Boolean).map((x) => `− ${x}`)]);
+    default: return c.text || c.url || (c.kind === 'image' ? 'Picture' : '');
+  }
+}
+/** A picture's width ÷ height: saved when it was added, or read from the picture itself for older ones. */
+const pictureRatio = (it: Item) => {
+  if (it.data.ar && it.data.ar > 0) return it.data.ar;
+  const img = document.querySelector(`[data-card="${it.id}"] img`) as HTMLImageElement | null;
+  return img && img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 0;
+};
 
 const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
 const norm = (it: Omit<Item, 'data'> & { data: unknown }): Item => {
@@ -107,12 +174,59 @@ async function makeBoard(navigate: ((to: string) => void) | null, toast: (m: str
   catch (e) { toast((e as Error).message, 'error'); return null; }
 }
 
-/** All boards: up to ten infinite boards (General plus New board), and one board per project, course or syllabus. */
+/** A new board with a template's cards on it. */
+async function makeFromTemplate(t: Template, navigate: (to: string) => void, toast: (m: string, k?: 'ok' | 'error') => void) {
+  const title = await askText('Name of the new board', t.title, `Starts with the “${t.title}” cards; change anything afterwards.`);
+  if (title === null) return;
+  let b: Board | null = null;
+  try {
+    b = await api.post<Board>('/moodboards', { title: title.trim() || t.title });
+    await api.post(`/moodboards/${b.id}/items/batch`, { items: t.cards });
+    try { localStorage.removeItem(`moodboard-view-${b.id}`); } catch { /* ignore */ }
+    dataChanged(); toast(`Board “${b.title}” created from a template`, 'ok'); navigate(`/moodboard/${b.id}?fit=1`);
+  } catch (e) { toast((e as Error).message, 'error'); if (b) navigate(`/moodboard/${b.id}`); }
+}
+const PREVIEW_HEX: Record<string, string> = { violet: '#a56eff', yellow: '#f3c623', pink: '#e0559b', green: '#3ec98d', blue: '#3d7fe6', teal: '#2bb7b3', orange: '#ff7a1a', red: '#ff4d5e', brown: '#b07a52', grey: '#8d8d99', white: '#f2f2f5' };
+/** Choose a template: grouped, searchable, each with a small drawing of its layout. */
+function TemplatePicker({ onClose, full }: { onClose: () => void; full: boolean }) {
+  const navigate = useNavigate(); const { toast } = useApp();
+  const [q, setQ] = useState(''); const [group, setGroup] = useState<string>('All');
+  const groups = ['All', ...Array.from(new Set(TEMPLATES.map((t) => t.group)))];
+  const list = TEMPLATES.filter((t) => (group === 'All' || t.group === group) && (!q.trim() || `${t.title} ${t.desc} ${t.group}`.toLowerCase().includes(q.trim().toLowerCase())));
+  return (
+    <Overlay onClose={onClose} label="Start from a template">
+      <div className="modal mb-tpl" role="document">
+        <div className="mb-tpl-head">
+          <h2>Start from a template <span className="faint num">{TEMPLATES.length}</span></h2>
+          <input className="input" type="search" placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} data-autofocus />
+          <button className="btn btn-sm" onClick={onClose}>Close</button>
+        </div>
+        <div className="tabs mb-tpl-tabs" role="tablist">{groups.map((g) => <button key={g} role="tab" aria-selected={group === g} className={`tab ${group === g ? 'on' : ''}`} onClick={() => setGroup(g)}>{g}</button>)}</div>
+        {full && <p className="faint" style={{ margin: 0 }}>All {BOARD_LIMIT} infinite boards are in use. Delete one to make another.</p>}
+        <div className="mb-tpl-grid">
+          {list.map((t) => (
+            <button key={t.id} type="button" className="mb-tpl-card" disabled={full} onClick={() => { onClose(); void makeFromTemplate(t, navigate, toast); }}>
+              <svg viewBox="0 0 220 120" aria-hidden>{previewBoxes(t).map((b, i) => (
+                <rect key={i} x={b.x} y={b.y} width={b.w} height={b.h} rx={b.kind === 'shape' || b.kind === 'sticker' ? 6 : 1.5}
+                  fill={b.kind === 'frame' || b.kind === 'column' ? 'none' : b.kind === 'heading' ? 'currentColor' : `${PREVIEW_HEX[b.color || ''] || '#6f6a85'}${b.kind === 'heading' ? '' : '55'}`}
+                  stroke={PREVIEW_HEX[b.color || ''] || '#6f6a85'} strokeWidth={b.kind === 'column' || b.kind === 'frame' ? 1 : 0.6} strokeDasharray={b.kind === 'frame' ? '3 2' : undefined} opacity={b.kind === 'heading' ? 0.55 : 1} />))}</svg>
+              <span className="t">{t.title}</span><span className="d">{t.desc}</span><span className="g">{t.group} · {t.cards.filter((c) => c.kind !== 'line').length} cards</span>
+            </button>
+          ))}
+          {!list.length && <div className="empty">No template matches “{q}”.</div>}
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
+/** All boards: up to thirty infinite boards (General plus New board), and one board per project, course or syllabus. */
 export function MoodboardList() {
   const navigate = useNavigate();
   const { toast } = useApp();
   const [boards, setBoards] = useState<Board[] | null>(null);
   const [deleted, setDeleted] = useState<(Board & { deleted_at: string })[]>([]);
+  const [picking, setPicking] = useState(false);
   const load = () => { api.get<Board[]>('/moodboards').then(setBoards).catch(() => setBoards([])); api.get<(Board & { deleted_at: string })[]>('/moodboards/deleted').then(setDeleted).catch(() => setDeleted([])); };
   useEffect(load, []);
   async function bringBack(b: Board) {
@@ -132,13 +246,15 @@ export function MoodboardList() {
       <div className="page-head"><div>
         <div className="crumb"><span className="bar" /><span className="label">Command Center · Idea Moodboard</span></div>
         <h1 className="display">Idea Moodboard</h1>
-        <div className="sub">Endless boards for notes, headings, to-do lists, links, pictures, columns, colour swatches, lines and sketches. Drag tools from the rail, right-click for more, and copy cards between boards.</div>
+        <div className="sub">Endless boards with thirty kinds of card: notes, tables, timelines, references, pictures, shapes, sketches and more. Start blank or from one of the templates; drag tools from the rail, right-click for more, and copy cards between boards.</div>
       </div>
         <div className="actions">
           <button className="btn" onClick={async () => { const d = await api.get<{ board: Board }>('/moodboards/for?type=general'); navigate(`/moodboard/${d.board.id}`); }}><Icon name="bolt" />Open the General board</button>
           <button className="btn btn-primary" disabled={full} title={full ? `All ${BOARD_LIMIT} infinite boards are in use. Delete one to make another.` : undefined} onClick={() => makeBoard(navigate, toast)}><Icon name="plus" />New board</button>
+          <button className="btn" disabled={full} onClick={() => setPicking(true)}><Icon name="boards" />From a template</button>
         </div>
       </div>
+      {picking && <TemplatePicker full={full} onClose={() => setPicking(false)} />}
       {!boards ? <div className="skeleton" style={{ height: 160 }} /> : (
         <div className="stack">
           <section className="stack" style={{ gap: 'var(--s-2)' }}>
@@ -169,7 +285,7 @@ export function MoodboardList() {
 
 type Menu = { cx: number; cy: number; at: { x: number; y: number }; card: number | null };
 type SaveState = 'saved' | 'saving' | 'error';
-type Drag = { mode: 'pan' | 'move' | 'size' | 'start' | 'end' | 'bend' | 'connect'; id?: number; sx: number; sy: number; ox: number; oy: number; ow?: number; oh?: number; ex?: number; ey?: number; origins?: Map<number, { x: number; y: number }>; moved?: boolean };
+type Drag = { mode: 'pan' | 'move' | 'size' | 'start' | 'end' | 'bend' | 'connect'; id?: number; sx: number; sy: number; ox: number; oy: number; ow?: number; oh?: number; ex?: number; ey?: number; origins?: Map<number, { x: number; y: number }>; moved?: boolean; free?: boolean };
 
 /** How a line is drawn: its two ends (on the edge of the cards it joins, when joined), the bend's control point,
  *  and the middle of the curve (where the bend handle sits). */
@@ -207,7 +323,11 @@ function layout(items: Item[], loose: Set<number>) {
     if (inside(it) || it.kind === 'line') continue;
     if (it.kind !== 'column') { pos.set(it.id, { x: it.x, y: it.y, w: it.w, h: it.h }); continue; }
     let y = it.y + COL_HEAD;
-    for (const k of (kids.get(it.id) || []).sort((a, b) => a.y - b.y || a.id - b.id)) { pos.set(k.id, { x: it.x + COL_PAD, y, w: it.w - COL_PAD * 2, h: k.h }); y += k.h + COL_GAP; }
+    for (const k of (kids.get(it.id) || []).sort((a, b) => a.y - b.y || a.id - b.id)) {
+      const w = it.w - COL_PAD * 2;
+      const h = k.kind === 'image' && k.data.ar ? Math.round(w / k.data.ar + (k.data.caption ? CAPTION_H : 0)) : k.h; // a picture in a column keeps its shape
+      pos.set(k.id, { x: it.x + COL_PAD, y, w, h }); y += h + COL_GAP;
+    }
     pos.set(it.id, { x: it.x, y: it.y, w: it.w, h: Math.max(it.h, y - it.y + COL_PAD + 34) });
   }
   for (const it of items) {
@@ -225,14 +345,14 @@ interface CardCtx {
   sel: number[]; setSel: (ids: number[]) => void;
   later: (id: number, v: Partial<Item>) => void; flush: (id?: number) => void; patch: (it: Item | number, v: Partial<Item>) => Promise<void>;
   down: (e: React.PointerEvent, mode: Drag['mode'], it?: Item) => void;
-  removeMany: (list: Item[]) => void; openBoard: (it: Item) => void; setDrawing: (id: number | null) => void;
+  removeMany: (list: Item[]) => void; openBoard: (it: Item) => void; setDrawing: (id: number | null) => void; view: (it: Item) => void;
   drawDown: (e: React.PointerEvent, it: Item) => void; drawMove: (e: React.PointerEvent, it: Item) => void; drawUp: (it: Item) => void; undoStroke: (it: Item) => void;
   setPen: React.Dispatch<React.SetStateAction<{ c: string; w: number }>>;
-  linkBoard: (it: Item) => void; toast: (m: string, k?: 'ok' | 'error') => void; tableAdd: (it: Item, rows: string[][], grow: number) => void;
+  linkBoard: (it: Item) => void; toast: (m: string, k?: 'ok' | 'error') => void; tableGrow: (id: number, t: Table) => void;
 }
 type Ctx = React.MutableRefObject<CardCtx>;
 
-const colorClass = (it: Item) => (it.kind === 'swatch' || it.kind === 'heading' ? 'mb-c-none' : isHex(it.color) ? 'mb-c-custom' : `mb-c-${it.color || 'none'}`);
+const colorClass = (it: Item) => (OWN_COLOUR.includes(it.kind) ? 'mb-c-none' : isHex(it.color) ? 'mb-c-custom' : `mb-c-${it.color || 'none'}`);
 
 /** One card. Drawn again only when its own content, place or state changes, so moving one card among hundreds stays smooth. */
 const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inCol, lifted, dragging, drop, target, drawing, live, pen, kidCount, boards, boardId, full, ctx }: {
@@ -241,6 +361,14 @@ const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inC
 }) {
   const c = ctx.current;
   const auto = !it.text && sole;
+  const self = useRef<HTMLDivElement>(null);
+  // While writing, a card grows so its words are never hidden (it never shrinks by itself; drag the corner for that).
+  useLayoutEffect(() => {
+    if (!selected || !GROWS.includes(it.kind)) return;
+    const el = self.current?.querySelector('.mb-todo, .mb-timeline, .mb-pc-cols, .mb-code-t, textarea.mb-text, .mb-cap') as HTMLElement | null; if (!el) return;
+    const extra = el.scrollHeight - el.clientHeight;
+    if (extra > 2) ctx.current.later(it.id, { h: Math.min(2400, Math.round(h + extra)) });
+  }, [it.text, it.data, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   const text = (cls: string, ph: string, label: string, rows?: number) => <textarea className={cls} defaultValue={it.text || ''} placeholder={ph} aria-label={label} rows={rows}
     onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} autoFocus={auto} />;
   const body = () => {
@@ -269,7 +397,7 @@ const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inC
         const xs = it.data.items || []; const done = xs.filter((t) => t.done).length; const hide = !!it.data.hideDone;
         const set = (n: Todo[]) => ctx.current.later(it.id, { data: { ...it.data, items: n } });
         const tick = (i: number) => ctx.current.patch(it, { data: { ...it.data, items: xs.map((y, j) => (j === i ? { ...y, done: !y.done } : y)) } });
-        const focusTask = (n: number) => window.setTimeout(() => { const l = document.querySelectorAll(`[data-card="${it.id}"] .mb-todo-t`); (l[n < 0 ? l.length - 1 : Math.min(n, l.length - 1)] as HTMLInputElement | undefined)?.focus(); }, 0);
+        const focusTask = (n: number) => focusWhen(() => document.querySelectorAll(`[data-card="${it.id}"] .mb-todo-t`), n);
         const shown = xs.map((t, i) => [t, i] as const).filter(([t]) => !hide || !t.done);
         return <div className="mb-todo">
           <div className="mb-todo-head">
@@ -280,14 +408,14 @@ const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inC
           <ul>{shown.map(([t, i], n) => (
             <li key={i} className={t.done ? 'done' : ''}>
               <input type="checkbox" checked={t.done} aria-label={`Done: ${t.t || 'task'}`} onChange={() => tick(i)} />
-              <input className="mb-todo-t" value={t.t} placeholder="Task" aria-label={`Task ${i + 1}`} autoFocus={i === xs.length - 1 && !t.t && sole}
-                onChange={(e) => set(xs.map((y, j) => (j === i ? { ...y, t: e.target.value } : y)))} onBlur={() => ctx.current.flush(it.id)}
+              <textarea className="mb-todo-t" rows={1} value={t.t} placeholder="Task" aria-label={`Task ${i + 1}`} autoFocus={i === xs.length - 1 && !t.t && sole}
+                onChange={(e) => set(xs.map((y, j) => (j === i ? { ...y, t: e.target.value.replace(/\n/g, ' ') } : y)))} onBlur={() => ctx.current.flush(it.id)}
                 onKeyDown={(e) => {
                   const swap = (d: number) => { const j = i + d; if (j < 0 || j >= xs.length) return; const m = [...xs]; [m[i], m[j]] = [m[j], m[i]]; set(m); focusTask(n + d); };
                   if (e.altKey && e.key === 'ArrowUp') { e.preventDefault(); swap(-1); }
                   else if (e.altKey && e.key === 'ArrowDown') { e.preventDefault(); swap(1); }
                   else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void tick(i); }
-                  else if (e.key === 'Enter') { e.preventDefault(); const m = [...xs]; m.splice(i + 1, 0, { t: '', done: false }); set(m); focusTask(n + 1); }
+                  else if (e.key === 'Enter') { e.preventDefault(); const m = [...xs]; m.splice(i + 1, 0, { t: '', done: false }); flushSync(() => set(m)); focusTask(n + 1); }
                   else if (e.key === 'Backspace' && !t.t && xs.length > 1) { e.preventDefault(); set(xs.filter((_, j) => j !== i)); focusTask(n - 1); }
                   else if (e.key === 'ArrowDown') { e.preventDefault(); focusTask(n + 1); }
                   else if (e.key === 'ArrowUp' && n > 0) { e.preventDefault(); focusTask(n - 1); }
@@ -300,33 +428,12 @@ const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inC
           </div>
         </div>;
       }
-      case 'table': {
-        const rows = it.data.rows?.length ? it.data.rows : [['']];
-        const set = (r: string[][]) => ctx.current.later(it.id, { data: { ...it.data, rows: r } });
-        const cell = (r: number, k: number) => window.setTimeout(() => (document.querySelector(`[data-card="${it.id}"] [data-cell="${r}-${k}"]`) as HTMLTextAreaElement | null)?.focus(), 0);
-        const width = rows[0].length;
-        return <div className="mb-table-wrap">
-          <input className="mb-table-title" defaultValue={it.text || ''} placeholder="Table" aria-label="Table title" onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} />
-          <table className={`mb-table ${it.data.head !== false ? 'head' : ''}`}><tbody>{rows.map((r, i) => (
-            <tr key={i}>{r.map((v, k) => (
-              <td key={k}><textarea className="mb-cell" rows={1} value={v} data-cell={`${i}-${k}`} aria-label={`Row ${i + 1}, column ${k + 1}`} autoFocus={auto && i === 0 && k === 0 && rows.every((x) => x.every((y) => !y))}
-                onFocus={() => { if (!ctx.current.sel.includes(it.id) || ctx.current.sel.length > 1) ctx.current.setSel([it.id]); }}
-                onChange={(e) => set(rows.map((x, a) => (a === i ? x.map((y, b) => (b === k ? e.target.value : y)) : x)))} onBlur={() => ctx.current.flush(it.id)}
-                onKeyDown={(e) => {
-                  const last = i === rows.length - 1;
-                  if (e.key === 'Tab') {
-                    e.preventDefault();
-                    if (e.shiftKey) { if (k > 0) cell(i, k - 1); else if (i > 0) cell(i - 1, width - 1); return; }
-                    if (k < width - 1) cell(i, k + 1); else if (!last) cell(i + 1, 0); else { ctx.current.tableAdd(it, [...rows, Array(width).fill('')], 34); cell(i + 1, 0); }
-                  } else if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault();
-                    if (last) ctx.current.tableAdd(it, [...rows, Array(width).fill('')], 34);
-                    cell(i + 1, k);
-                  } else if (e.key === 'ArrowUp' && i > 0 && !v.includes('\n')) { e.preventDefault(); cell(i - 1, k); }
-                  else if (e.key === 'ArrowDown' && !last && !v.includes('\n')) { e.preventDefault(); cell(i + 1, k); }
-                }} /></td>))}</tr>))}</tbody></table>
-        </div>;
-      }
+      case 'table': return <div className="mb-table-wrap">
+        <input className="mb-table-title" defaultValue={it.text || ''} placeholder="Table" aria-label="Table title" onFocus={() => ctx.current.setSel([it.id])} onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} />
+        <TableGrid id={it.id} data={it.data} autoFocus={auto && !Object.keys(it.data.cells || {}).length && !it.data.rows?.length}
+          onSave={(d, later) => (later ? ctx.current.later(it.id, { data: d }) : void ctx.current.patch(it.id, { data: d }))}
+          onGrow={(t) => ctx.current.tableGrow(it.id, t)} onFocus={() => { if (!ctx.current.sel.includes(it.id) || ctx.current.sel.length > 1) ctx.current.setSel([it.id]); }} />
+      </div>;
       case 'column': return <div className="mb-col-head"><input defaultValue={it.text || ''} placeholder="Column" aria-label="Column title" onChange={(e) => ctx.current.later(it.id, { text: e.target.value })} onBlur={() => ctx.current.flush(it.id)} autoFocus={auto} />
         <span className="faint num" title={`${kidCount} card${kidCount === 1 ? '' : 's'}`}>{kidCount}</span>{kidCount === 0 && <div className="mb-col-empty">Drag cards here</div>}</div>;
       case 'board': {
@@ -353,21 +460,24 @@ const CardView = memo(function CardView({ it, x, y, w, h, z, selected, sole, inC
         <button type="button" className="mb-hex num" title="Copy the colour code" onClick={() => { void navigator.clipboard.writeText((it.color || '').toUpperCase()).then(() => ctx.current.toast(`${(it.color || '').toUpperCase()} copied`, 'ok')).catch(() => ctx.current.toast('Could not copy the colour code', 'error')); }}>{(it.color || '').toUpperCase()}</button>
       </div>;
       case 'sketch': return <>
-        <svg className={`mb-sketch ${drawing ? 'on' : ''}`} viewBox={`0 0 ${it.data.vw || 320} ${it.data.vh || 240}`} preserveAspectRatio="none" role="img" aria-label={drawing ? 'Sketch: drawing' : 'Sketch'}
+        <svg className={`mb-sketch ${drawing ? 'on' : ''}`} viewBox={`0 0 ${it.data.vw || 320} ${it.data.vh || 240}`} preserveAspectRatio="xMidYMid meet" role="img" aria-label={drawing ? 'Sketch: drawing' : 'Sketch'}
           onPointerDown={(e) => ctx.current.drawDown(e, it)} onPointerMove={(e) => ctx.current.drawMove(e, it)} onPointerUp={() => ctx.current.drawUp(it)} onPointerCancel={() => ctx.current.drawUp(it)}>
-          {(it.data.paths || []).map((p, i) => <path key={i} d={p.d} stroke={p.c} strokeWidth={p.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />)}
-          {drawing && live && pen && <path d={live} stroke={pen.c} strokeWidth={pen.w} fill="none" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />}
+          {(it.data.paths || []).map((p, i) => <path key={i} d={p.d} stroke={p.c} strokeWidth={p.w} fill="none" strokeLinecap="round" strokeLinejoin="round" />)}
+          {drawing && live && pen && <path d={live} stroke={pen.c} strokeWidth={pen.w} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
         </svg>
         {!drawing && !(it.data.paths || []).length && <div className="mb-sketch-hint">Double-click to draw</div>}
       </>;
-      default: return null;
+      default: return (EXTRA_KINDS as readonly string[]).includes(it.kind) ? <ExtraCard it={it} x={{
+        later: (v) => ctx.current.later(it.id, v as Partial<Item>), patch: (v) => void ctx.current.patch(it.id, v as Partial<Item>), flush: () => ctx.current.flush(it.id),
+        select: () => { if (!ctx.current.sel.includes(it.id)) ctx.current.setSel([it.id]); }, toast: ctx.current.toast, hex: hexOf(it.color), auto,
+      }} /> : null;
     }
   };
   const cls = ['mb-card', `k-${it.kind}`, colorClass(it), it.kind === 'image' && it.data.caption ? 'k-figure' : '', selected ? 'sel' : '', inCol ? 'in-col' : '', lifted ? 'lifted' : '', dragging ? 'dragging' : '', drop ? 'drop' : '', target ? 'link-target' : '', drawing ? 'drawing' : '', it.kind === 'comment' && it.data.resolved ? 'resolved' : ''].filter(Boolean).join(' ');
   return (
-    <div data-card={it.id} className={cls} style={{ left: x, top: y, width: w, height: h, zIndex: z, ...(isHex(it.color) && it.kind !== 'swatch' ? { '--mbc': it.color } as React.CSSProperties : null) }}
-      onDoubleClick={(e) => { if (it.kind === 'sketch') { e.stopPropagation(); c.setDrawing(it.id); } else if (it.kind === 'board' && it.data.board_id) { e.stopPropagation(); c.openBoard(it); } }}
-      onPointerDown={(e) => { if ((e.target as HTMLElement).closest('textarea, input, a, button, select, label, .mb-sketch.on')) { if (!ctx.current.sel.includes(it.id)) ctx.current.setSel([it.id]); e.stopPropagation(); return; } ctx.current.down(e, 'move', it); }}>
+    <div ref={self} data-card={it.id} className={cls} style={{ left: x, top: y, width: w, height: h, zIndex: z, ...(isHex(it.color) && it.kind !== 'swatch' ? { '--mbc': it.color } as React.CSSProperties : null) }}
+      onDoubleClick={(e) => { if (it.kind === 'sketch') { e.stopPropagation(); c.setDrawing(it.id); } else if (it.kind === 'board' && it.data.board_id) { e.stopPropagation(); c.openBoard(it); } else if (it.kind === 'image' && it.image_src && !(e.target as HTMLElement).closest('figcaption')) { e.stopPropagation(); c.view(it); } }}
+      onPointerDown={(e) => { if ((e.target as HTMLElement).closest('textarea, input, a, button, select, label, .mb-sketch.on, .mb-grid')) { if (!ctx.current.sel.includes(it.id)) ctx.current.setSel([it.id]); e.stopPropagation(); return; } ctx.current.down(e, 'move', it); }}>
       <div className="mb-grip" title="Drag to move">
         <button type="button" className="mb-x" aria-label="Remove card" onClick={() => void ctx.current.removeMany([it])}>×</button>
       </div>
@@ -443,6 +553,8 @@ export function MoodboardPage() {
   const [error, setError] = useState('');
   const [sel, setSel] = useState<number[]>([]);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [viewing, setViewing] = useState<Item | null>(null);
+  const [picking, setPicking] = useState(false);
   const [save, setSave] = useState<SaveState>('saved');
   const [loose, setLoose] = useState<Set<number>>(new Set()); // cards being dragged out of (or into) a column
   const [dragging, setDragging] = useState<Set<number>>(new Set());
@@ -622,7 +734,7 @@ export function MoodboardPage() {
     for (const f of pics) {
       try {
         const s = await storePicture(f, f.name); const w = Math.max(160, Math.min(360, s.width || 280)); const h = s.width && s.height ? Math.round((w * s.height) / s.width) : 220;
-        await add({ kind: 'image', image_src: s.src, text: f.name.replace(/\.[a-z0-9]+$/i, ''), x: p.x, y: p.parent ? endOf(p.parent) : p.y, w, h: h + (p.caption ? CAPTION_H : 0), parent_id: p.parent ?? null, ...(p.caption ? { data: { caption: true } } : null) });
+        await add({ kind: 'image', image_src: s.src, text: f.name.replace(/\.[a-z0-9]+$/i, ''), x: p.x, y: p.parent ? endOf(p.parent) : p.y, w, h: h + (p.caption ? CAPTION_H : 0), parent_id: p.parent ?? null, data: { ...(s.width && s.height ? { ar: s.width / s.height } : null), ...(p.caption ? { caption: true } : null) } });
         p = { ...p, x: p.x + 30, y: p.y + 30 };
       } catch (e) { toast((e as Error).message, 'error'); }
     }
@@ -646,6 +758,7 @@ export function MoodboardPage() {
     const p = { x: Math.round(spot.x - (viaDrop ? 20 : 0)), y: parent ? endOf(parent) : Math.round(spot.y - (viaDrop ? 20 : 0)), parent_id: parent };
     const made = await add({ ...pre, ...p });
     if (made && tool === 'sketch') setDrawing(made.id);
+    if (made && tool === 'frame') { const low = Math.min(0, ...itemsRef.current.filter((x) => x.id !== made.id).map((x) => x.z)); void patch(made.id, { z: low - 1 }); } // behind the cards it holds
   }
 
   const selectedItems = () => itemsRef.current.filter((x) => sel.includes(x.id));
@@ -718,15 +831,42 @@ export function MoodboardPage() {
   };
   const openBoard = (it: Item) => { if (it.data.board_id) navigate(`/moodboard/${it.data.board_id}`); else editText(it); };
   /** Change the chosen tables: add or take away a row or column, or turn the header row on or off. */
-  const tableAdd = (it: Item, rows: string[][], grow: number) => { const cur = itemsRef.current.find((x) => x.id === it.id) || it; flush(it.id); void patch(cur, { data: { ...cur.data, rows }, ...(grow ? { h: Math.max(60, cur.h + grow) } : null) }); };
-  const tableOp = (op: 'row' | 'col' | 'row-' | 'col-' | 'head') => {
+  /** A table card grows with its table (to a comfortable size, then the table scrolls inside it). */
+  const tableGrow = (cardId: number, t: Table) => {
+    const it = itemsRef.current.find((x) => x.id === cardId); if (!it) return;
+    const f = tableFit(t); const v: Partial<Item> = {};
+    if (it.parent_id == null && f.w > it.w) v.w = f.w;
+    if (f.h > it.h) v.h = f.h;
+    if (Object.keys(v).length) void patch(it.id, v);
+  };
+  const latestTable = (it: Item) => tableOf((timers.current.get(it.id)?.v.data as Data | undefined) || it.data);
+  const tableOp = (op: TableOp) => {
     for (const it of selectedItems().filter((x) => x.kind === 'table')) {
-      const r = (timers.current.get(it.id)?.v.data?.rows || it.data.rows || [['']]).map((x) => [...x]);
-      if (op === 'row') tableAdd(it, [...r, Array(r[0].length).fill('')], 34);
-      else if (op === 'col' && r[0].length < 30) { tableAdd(it, r.map((x) => [...x, '']), 0); if (it.parent_id == null) void patch(it.id, { w: it.w + 110 }); }
-      else if (op === 'row-' && r.length > 1) tableAdd(it, r.slice(0, -1), -34);
-      else if (op === 'col-' && r[0].length > 1) { tableAdd(it, r.map((x) => x.slice(0, -1)), 0); if (it.parent_id == null) void patch(it.id, { w: Math.max(120, it.w - 110) }); }
-      else if (op === 'head') void patch(it, { data: { ...it.data, head: it.data.head === false } });
+      const t = latestTable(it); flush(it.id);
+      const cur = tableCursor.get(it.id) || { r0: t.nr - 1, c0: t.nc - 1, r1: t.nr - 1, c1: t.nc - 1 };
+      const n = tableEdit(t, op, cur);
+      if (n === t) { toast(`A table holds up to ${T_MAX.toLocaleString()} rows and ${T_MAX.toLocaleString()} columns`, 'error'); continue; }
+      void patch(it, { data: tableData(n) as Data }); tableGrow(it.id, n);
+    }
+  };
+  /** Set the number of rows and columns at once (up to 10,000 each). */
+  const tableSize = async () => {
+    const list = selectedItems().filter((x) => x.kind === 'table'); if (!list.length) return;
+    const t0 = latestTable(list[0]);
+    const v = await askText('Rows × columns', `${t0.nr} × ${t0.nc}`, `Up to ${T_MAX.toLocaleString()} rows and ${T_MAX.toLocaleString()} columns, for example 100 × 12. Cells outside a smaller size are removed.`);
+    if (v == null) return;
+    const m = /^\s*([\d,]+)\s*[x×*,\s]\s*([\d,]+)\s*$/i.exec(v);
+    if (!m) { toast('Write the size as rows × columns, for example 100 × 12', 'error'); return; }
+    const nr = Number(m[1].replace(/,/g, '')); const nc = Number(m[2].replace(/,/g, ''));
+    if (!(nr >= 1 && nc >= 1)) { toast('A table needs at least one row and one column', 'error'); return; }
+    if (nr > T_MAX || nc > T_MAX) { toast(`A table holds up to ${T_MAX.toLocaleString()} rows and ${T_MAX.toLocaleString()} columns`, 'error'); return; }
+    for (const it of list) {
+      const t = latestTable(it); flush(it.id);
+      const cells: Record<string, string> = {}; let lost = 0;
+      for (const [k, x] of Object.entries(t.cells)) { const [r, c] = k.split(':').map(Number); if (r < nr && c < nc) cells[k] = x; else lost++; }
+      if (lost && !window.confirm(`${lost} filled cell${lost === 1 ? '' : 's'} lie outside ${nr} × ${nc} and will be removed. Continue?`)) continue;
+      const n: Table = { ...t, nr, nc, cells, cw: Object.fromEntries(Object.entries(t.cw).filter(([c]) => Number(c) < nc)) };
+      void patch(it, { data: tableData(n) as Data }); tableGrow(it.id, n);
     }
   };
   const toggleCaption = () => { for (const it of selectedItems().filter((x) => x.kind === 'image')) { const on = !it.data.caption; void patch(it, { data: { ...it.data, caption: on }, h: Math.max(60, it.h + (on ? CAPTION_H : -CAPTION_H)) }); if (on) editText(it); } };
@@ -756,9 +896,7 @@ export function MoodboardPage() {
       if (typingIn(e.target) || document.querySelector('.overlay')) return;
       const list = selectedItems(); if (!list.length || !e.clipboardData) return;
       const cards = cardsOf(list);
-      const words = (c: CardData) => c.kind === 'todo' ? [c.text, ...(c.data.items || []).map((i) => `${i.done ? '☑' : '☐'} ${i.t}`)].filter(Boolean).join('\n')
-        : c.kind === 'table' ? [c.text, ...(c.data.rows || []).map((r) => r.join('\t'))].filter(Boolean).join('\n')
-        : c.kind === 'swatch' ? [c.text, c.color].filter(Boolean).join(' ') : c.text || c.url || (c.kind === 'image' ? 'Picture' : '');
+      const words = (c: CardData) => cardText(c, '\n');
       const text = cards.map(words).filter(Boolean).join('\n\n') || 'Moodboard cards';
       e.preventDefault();
       e.clipboardData.setData('text/plain', text);
@@ -790,9 +928,9 @@ export function MoodboardPage() {
       else if (/^#[0-9a-f]{6}$/i.test(text.trim())) void add({ ...PRESETS.swatch, color: text.trim().toLowerCase(), ...at });
       else if (lines.length > 1 && lines.every((l) => l.includes('\t'))) {
         // Cells copied from a spreadsheet or a table: a table card
-        const rows = lines.slice(0, 200).map((l) => l.split('\t').slice(0, 30)); const width = Math.max(...rows.map((r) => r.length));
-        const full = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
-        void add({ ...PRESETS.table, w: Math.min(1200, Math.max(300, width * 130)), h: Math.min(1400, 60 + full.length * 34), data: { rows: full, head: true }, ...at });
+        const block = parseTSV(text); const t = tablePut(tableOf({ nr: 1, nc: 1, cells: {}, head: true }), block, 0, 0).t;
+        const f = tableFit(t);
+        void add({ ...PRESETS.table, w: f.w, h: f.h, data: tableData(t) as Data, ...at });
       } else if (/^[-*•☐☑] /m.test(text) && lines.length > 1) {
         const ls = lines.map((l) => l.trim()).filter(Boolean);
         const tasks = ls.filter((l) => /^[-*•☐☑] /.test(l)); const title = ls.find((l) => !/^[-*•☐☑] /.test(l)) || '';
@@ -825,6 +963,13 @@ export function MoodboardPage() {
     }
     glideTo((k) => ({ s: from.s * Math.pow(to.s / from.s, k), x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k }), 320);
   };
+  // A board made from a template opens showing all its cards.
+  const fitOnce = useRef(new URLSearchParams(window.location.search).get('fit') === '1');
+  useEffect(() => {
+    if (!fitOnce.current || !items.length || !stage.current) return;
+    fitOnce.current = false; window.history.replaceState(window.history.state, '', window.location.pathname);
+    requestAnimationFrame(() => fit());
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const openMenu = (cx: number, cy: number, cardId: number | null) => {
     if (cardId != null && !sel.includes(cardId)) setSel([cardId]);
     setMenu({ cx, cy, at: toBoard(cx, cy), card: cardId });
@@ -854,7 +999,7 @@ export function MoodboardPage() {
       if (ctrl && k === 'a') { e.preventDefault(); setSel(itemsRef.current.map((x) => x.id)); return; }
       if (ctrl && k === 'd') { e.preventDefault(); duplicate(); return; }
       if (ctrl || e.altKey) return;
-      const tool = TOOLS.find((x) => x.key.toLowerCase() === k && !e.shiftKey);
+      const tool = TOOLS.find((x) => x.key.toLowerCase() === (e.shiftKey ? `shift+${k}` : k));
       if (tool) { e.preventDefault(); void applyTool(tool.id, { x: at.x - 20, y: at.y - 20 }); return; }
       if (k === 'f') { e.preventDefault(); fit(); return; }
       if (k === '1') { e.preventDefault(); actual(); return; }
@@ -914,6 +1059,14 @@ export function MoodboardPage() {
       const chosen = itemsRef.current.filter((x) => group.includes(x.id) || x.id === it.id);
       const ids = new Set(chosen.map((x) => x.id));
       for (const x of chosen) { if (x.parent_id != null && ids.has(x.parent_id)) continue; const b = pos.get(x.id); origins.set(x.id, x.kind === 'line' ? { x: x.x, y: x.y } : { x: b?.x ?? x.x, y: b?.y ?? x.y }); }
+      // A section carries the cards that lie wholly inside it.
+      for (const f of chosen.filter((x) => x.kind === 'frame')) {
+        const fb = pos.get(f.id); if (!fb) continue;
+        for (const x of itemsRef.current) {
+          if (origins.has(x.id) || x.parent_id != null || x.kind === 'line' || x.id === f.id) continue;
+          const b = pos.get(x.id); if (b && b.x >= fb.x && b.y >= fb.y && b.x + b.w <= fb.x + fb.w && b.y + b.h <= fb.y + fb.h && (x.kind !== 'frame' || x.z > f.z)) origins.set(x.id, { x: b.x, y: b.y });
+        }
+      }
     }
     const b = it ? pos.get(it.id) : undefined;
     const g = it?.kind === 'line' ? lines.get(it.id) : undefined;
@@ -921,7 +1074,7 @@ export function MoodboardPage() {
     drag.current = { mode, id: it?.id, sx: e.clientX, sy: e.clientY, ox: mode === 'pan' ? v.x : it ? it.x : 0, oy: mode === 'pan' ? v.y : it ? it.y : 0, ow: b?.w ?? it?.w, oh: it?.h,
       ex: g ? g.x2 : it ? it.x + (it.data.dx ?? 0) : 0, ey: g ? g.y2 : it ? it.y + (it.data.dy ?? 0) : 0, origins };
     if (mode === 'pan') panTrail.current = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
-    if (it && !multi && mode === 'move' && it.parent_id == null) { const top = Math.max(0, ...items.map((x) => x.z)); if (it.z < top) void patch(it, { z: top + 1 }); }
+    if (it && !multi && mode === 'move' && it.parent_id == null && it.kind !== 'frame') { const top = Math.max(0, ...items.map((x) => x.z)); if (it.z < top) void patch(it, { z: top + 1 }); }
   }
   /** One frame's worth of pointer movement. */
   function apply(cx: number, cy: number) {
@@ -944,7 +1097,13 @@ export function MoodboardPage() {
       const movable = [...(d.origins?.keys() || [])].every((k) => !['column', 'line'].includes(itemsRef.current.find((x) => x.id === k)?.kind || ''));
       const col = movable ? columnAt(p, new Set(d.origins?.keys()))?.id ?? null : null;
       if (col !== dropRef.current) { dropRef.current = col; setDropCol(col); }
-    } else if (d.mode === 'size') setItems((xs) => xs.map((x) => (x.id !== d.id ? x : { ...x, w: x.parent_id != null ? x.w : Math.max(60, (d.ow ?? x.w) + dx / s), h: Math.max(x.kind === 'heading' ? 36 : 50, (d.oh ?? x.h) + dy / s) })));
+    } else if (d.mode === 'size') setItems((xs) => xs.map((x) => {
+      if (x.id !== d.id) return x;
+      let w = x.parent_id != null ? x.w : Math.max(60, (d.ow ?? x.w) + dx / s); let h = Math.max(x.kind === 'heading' ? 36 : 50, (d.oh ?? x.h) + dy / s);
+      const ar = x.kind === 'image' && !d.free ? pictureRatio(x) : 0; // pictures keep their shape (Shift frees it)
+      if (ar) { const cap = x.data.caption ? CAPTION_H : 0; if (x.parent_id == null && Math.abs(dx) >= Math.abs(dy)) h = w / ar + cap; else if (x.parent_id == null) { w = Math.max(60, (h - cap) * ar); h = w / ar + cap; } else h = w / ar + cap; }
+      return { ...x, w, h };
+    }));
     else if (d.mode === 'start' || d.mode === 'end' || d.mode === 'connect') {
       const t = cardAt(p, d.mode === 'connect' ? d.id ?? null : null);
       const own = itemsRef.current.find((x) => x.id === d.id);
@@ -972,7 +1131,7 @@ export function MoodboardPage() {
       setView((v) => ({ ...v, x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }));
       return;
     }
-    lastMove.current = { x: e.clientX, y: e.clientY };
+    lastMove.current = { x: e.clientX, y: e.clientY }; if (drag.current) drag.current.free = e.shiftKey;
     if (!moveFrame.current) moveFrame.current = requestAnimationFrame(() => { moveFrame.current = 0; const m = lastMove.current; if (m) apply(m.x, m.y); });
   }
   /** A flung pan keeps going and slows to a stop. */
@@ -1041,7 +1200,21 @@ export function MoodboardPage() {
       else if (Math.round(x.x) !== Math.round(o.x) || Math.round(x.y) !== Math.round(o.y)) void patch(x, { x: Math.round(x.x), y: Math.round(x.y) });
     }
   }
+  /** Scrolling over a part of a card that scrolls (a large table, a long list or text) scrolls that part, until it reaches its end. */
+  const scrollsInside = (e: WheelEvent) => {
+    const dy = e.shiftKey ? 0 : e.deltaY; const dx = e.shiftKey ? e.deltaY : e.deltaX;
+    for (let el = e.target as HTMLElement | null; el && el !== stage.current; el = el.parentElement) {
+      if (!el.closest('.mb-card')) return false;
+      const st = getComputedStyle(el);
+      const canY = /(auto|scroll)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 1;
+      const canX = /(auto|scroll)/.test(st.overflowX) && el.scrollWidth > el.clientWidth + 1;
+      if (canY && dy && (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true;
+      if (canX && dx && (dx < 0 ? el.scrollLeft > 0 : el.scrollLeft + el.clientWidth < el.scrollWidth - 1)) return true;
+    }
+    return false;
+  };
   const onWheel = (e: WheelEvent) => {
+    if (!(e.ctrlKey || e.metaKey) && scrollsInside(e)) return;
     e.preventDefault(); setMenu(null); stopGlide();
     const px = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
     if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * px * 0.0022), e.clientX, e.clientY, false);
@@ -1057,7 +1230,9 @@ export function MoodboardPage() {
 
   // Sketch: strokes drawn with the pointer while the sketch is open for drawing (smoothed, saved stroke by stroke).
   const sketchPoint = (e: React.PointerEvent, it: Item) => {
-    const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect();
+    const svg = e.currentTarget as SVGSVGElement; const m = svg.getScreenCTM?.();
+    if (m) { const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse()); return [Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10]; } // exact at any zoom and card shape
+    const r = svg.getBoundingClientRect();
     return [Math.round(((e.clientX - r.left) / r.width) * (it.data.vw || 320) * 10) / 10, Math.round(((e.clientY - r.top) / r.height) * (it.data.vh || 240) * 10) / 10];
   };
   const toPath = (pts: number[][]) => {
@@ -1095,7 +1270,7 @@ export function MoodboardPage() {
 
   const ctx = useRef<CardCtx>(null as unknown as CardCtx);
   ctx.current = {
-    sel, setSel, later, flush, patch, down, removeMany: (l) => void removeMany(l), openBoard, setDrawing, drawDown, drawMove, drawUp, undoStroke, setPen, toast, tableAdd,
+    sel, setSel, later, flush, patch, down, removeMany: (l) => void removeMany(l), openBoard, view: setViewing, setDrawing, drawDown, drawMove, drawUp, undoStroke, setPen, toast, tableGrow,
     linkBoard: async (it) => { const b = await makeBoard(null, toast); if (b) { await loadBoards(); void patch(it, { data: { board_id: b.id } }); } },
   };
 
@@ -1122,12 +1297,18 @@ export function MoodboardPage() {
     { label: lineSel.every((l) => l.data.start) ? 'No arrow head at the start' : 'Arrow head at the start', fn: () => lineSet({ start: !lineSel.every((l) => l.data.start) }) },
     { label: 'Solid line', fn: () => lineSet({ dash: undefined }) }, { label: 'Dashed line', fn: () => lineSet({ dash: 'dash' }) }, { label: 'Dotted line', fn: () => lineSet({ dash: 'dot' }) },
     ...(lineSel.some((l) => l.data.bend) ? [{ label: 'Straighten', fn: () => lineSet({ bend: 0 }) }] : []));
-  if (tableSel.length) extra.push({ label: 'Add a row', fn: () => tableOp('row'), icon: 'plus' }, { label: 'Add a column', fn: () => tableOp('col'), icon: 'plus' },
-    { label: 'Remove the last row', fn: () => tableOp('row-') }, { label: 'Remove the last column', fn: () => tableOp('col-') },
+  if (tableSel.length) extra.push({ label: 'Add a row above', fn: () => tableOp('row-above'), icon: 'plus' }, { label: 'Add a row below', fn: () => tableOp('row-below'), icon: 'plus' },
+    { label: 'Add a column to the left', fn: () => tableOp('col-left'), icon: 'plus' }, { label: 'Add a column to the right', fn: () => tableOp('col-right'), icon: 'plus' },
+    { label: 'Remove the chosen rows', fn: () => tableOp('row-del') }, { label: 'Remove the chosen columns', fn: () => tableOp('col-del') },
+    { label: 'Rows and columns…', fn: () => void tableSize(), icon: 'table' },
     { label: tableSel.every((t) => t.data.head !== false) ? 'Plain first row' : 'Header row', fn: () => tableOp('head'), icon: 'table' });
   if (todoSel.length) extra.push({ label: todoSel.every((t) => t.data.hideDone) ? 'Show done tasks' : 'Hide done tasks', fn: () => todoOp('hide'), icon: 'todo' },
     { label: 'Tick or untick every task', fn: () => todoOp('all') }, { label: 'Remove done tasks', fn: () => todoOp('clear') });
   if (picSel.length) extra.push({ label: picSel.every((p) => p.data.caption) ? 'Hide the title' : 'Add a title underneath', fn: toggleCaption, icon: 'figure' });
+  const shapeSel = list.filter((x) => x.kind === 'shape'); const stickSel = list.filter((x) => x.kind === 'sticker');
+  const setShape = (v: Partial<Data>) => { for (const it of shapeSel) void patch(it, { data: { ...it.data, ...v } }); };
+  if (shapeSel.length) extra.push(...SHAPES.map((sh) => ({ label: SHAPE_NAMES[sh], fn: () => setShape({ shape: sh }), icon: 'shape' })),
+    { label: shapeSel.every((x) => x.data.outline) ? 'Filled' : 'Outline only', fn: () => setShape({ outline: !shapeSel.every((x) => x.data.outline) }) });
   if (selected?.kind === 'comment') extra.push({ label: selected.data.resolved ? 'Open the comment again' : 'Mark as resolved', fn: () => patch(selected, { data: { ...selected.data, resolved: !selected.data.resolved } }), icon: 'check' });
 
   return (
@@ -1141,6 +1322,7 @@ export function MoodboardPage() {
               {boards.map((b) => <option key={b.id} value={b.id}>{b.title}{FREE.includes(b.context_type) ? '' : ` (${CONTEXT[b.context_type]})`}</option>)}
             </select>
             <button className="btn btn-sm" disabled={freeCount >= BOARD_LIMIT} title={freeCount >= BOARD_LIMIT ? `All ${BOARD_LIMIT} infinite boards are in use` : `Make another infinite board (${freeCount} of ${BOARD_LIMIT} used)`} onClick={() => makeBoard(navigate, toast)}><Icon name="plus" />New board</button>
+            <button className="btn btn-sm btn-ghost" disabled={freeCount >= BOARD_LIMIT} onClick={() => setPicking(true)} title="A new board with ready-made cards"><Icon name="boards" />Template</button>
             {isFree && <button className="btn btn-sm btn-ghost" onClick={rename}><Icon name="edit" />Rename</button>}
             <button className="btn btn-sm btn-ghost" onClick={() => setBinOpen(true)} title="Removed cards are kept: bring any of them back"><Icon name="restore" />Recently removed</button>
             {board.context_type === 'custom' && <button className="btn btn-sm btn-ghost" onClick={deleteBoard}><Icon name="trash" />Delete board</button>}
@@ -1188,11 +1370,12 @@ export function MoodboardPage() {
             </>}
             {tableSel.length > 0 && <>
               <span className="tmr-sep" />
-              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('row')}><Icon name="plus" />Row</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('col')}><Icon name="plus" />Column</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('row-')} title="Remove the last row">− Row</button>
-              <button className="btn btn-sm btn-ghost" onClick={() => tableOp('col-')} title="Remove the last column">− Column</button>
-              <button className={`btn btn-sm btn-ghost ${tableSel.every((t) => t.data.head !== false) ? 'on' : ''}`} aria-pressed={tableSel.every((t) => t.data.head !== false)} onClick={() => tableOp('head')}>Header row</button>
+              <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => tableOp('row-below')} title="Add a row below the chosen cell"><Icon name="plus" />Row</button>
+              <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => tableOp('col-right')} title="Add a column right of the chosen cell"><Icon name="plus" />Column</button>
+              <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => tableOp('row-del')} title="Remove the chosen rows">− Row</button>
+              <button className="btn btn-sm btn-ghost" onMouseDown={(e) => e.preventDefault()} onClick={() => tableOp('col-del')} title="Remove the chosen columns">− Column</button>
+              <button className="btn btn-sm btn-ghost" onClick={() => void tableSize()} title="Set the rows and columns, up to 10,000 each">Size…</button>
+              <button className={`btn btn-sm btn-ghost ${tableSel.every((t) => t.data.head !== false) ? 'on' : ''}`} aria-pressed={tableSel.every((t) => t.data.head !== false)} onMouseDown={(e) => e.preventDefault()} onClick={() => tableOp('head')}>Header row</button>
             </>}
             {todoSel.length > 0 && <>
               <span className="tmr-sep" />
@@ -1200,13 +1383,22 @@ export function MoodboardPage() {
               <button className="btn btn-sm btn-ghost" onClick={() => todoOp('all')}>Tick all</button>
               <button className="btn btn-sm btn-ghost" onClick={() => todoOp('clear')}>Remove done</button>
             </>}
+            {shapeSel.length > 0 && <><span className="tmr-sep" />
+              <select className="select mb-shape-pick" aria-label="Shape" value={shapeSel.every((x) => (x.data.shape || 'round') === (shapeSel[0].data.shape || 'round')) ? shapeSel[0].data.shape || 'round' : ''} onChange={(e) => setShape({ shape: e.target.value as Shape })}>
+                {SHAPES.map((sh) => <option key={sh} value={sh}>{SHAPE_NAMES[sh]}</option>)}
+              </select>
+              <button className={`btn btn-sm btn-ghost ${shapeSel.every((x) => x.data.outline) ? 'on' : ''}`} aria-pressed={shapeSel.every((x) => x.data.outline)} onClick={() => setShape({ outline: !shapeSel.every((x) => x.data.outline) })}>Outline</button></>}
+            {stickSel.length > 0 && <><span className="tmr-sep" />
+              <div className="mb-stickers" role="radiogroup" aria-label="Sticker">{STICKERS.map((em) => <button key={em} type="button" role="radio" aria-checked={stickSel.every((x) => x.text === em)} className={stickSel.every((x) => x.text === em) ? 'on' : ''} onClick={() => { for (const it of stickSel) void patch(it, { text: em }); }}>{em}</button>)}
+                <input className="mb-stick-any" placeholder="Any" aria-label="Any symbol or emoji" maxLength={8} onKeyDown={(e) => { if (e.key === 'Enter' && e.currentTarget.value.trim()) { for (const it of stickSel) void patch(it, { text: e.currentTarget.value.trim() }); e.currentTarget.value = ''; } }} /></div></>}
             {picSel.length > 0 && <><span className="tmr-sep" /><button className="btn btn-sm btn-ghost" aria-pressed={picSel.every((p) => p.data.caption)} onClick={toggleCaption}><Icon name="figure" />{picSel.every((p) => p.data.caption) ? 'Hide title' : 'Add title'}</button></>}
             <span className="tmr-sep" />
             <button className="btn btn-sm btn-ghost" onClick={() => removeMany(list)}><Icon name="trash" />Remove</button>
           </div>
         )}
         <div className="mb-rail" role="toolbar" aria-orientation="vertical" aria-label="Tools: click to add, or drag onto the board">
-          {TOOLS.map((t) => (
+          {TOOLS.map((t, i) => (<Fragment key={t.id}>
+            {i > 0 && TOOLS[i - 1].group !== t.group && <div className="mb-rail-sep" role="separator" aria-label={t.group}><span>{t.group}</span></div>}
             <button key={t.id} type="button" className="mb-tool" aria-label={t.label} title={`${t.tip} (${t.key}). Click to add, or drag onto the board or into a column.`}
               onClick={(e) => { if (e.detail === 0) void applyTool(t.id, CLICKED); /* keyboard; pointer clicks are handled on release */ }}
               onPointerDown={(e) => { if (e.button !== 0) return; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); toolDrag.current = { tool: t.id, sx: e.clientX, sy: e.clientY, moved: false }; }}
@@ -1229,7 +1421,7 @@ export function MoodboardPage() {
               }}
               onPointerCancel={() => { toolDrag.current = null; setGhost(null); setDropCol(null); }}>
               <Icon name={t.icon} size={20} /><span>{t.label}</span>
-            </button>
+            </button></Fragment>
           ))}
           <input ref={file} type="file" hidden multiple accept="image/*" onChange={(e) => { const fs = Array.from(e.target.files || []); e.target.value = ''; void addPictures(fs, fileAt.current || undefined); fileAt.current = null; }} />
         </div>
@@ -1284,6 +1476,8 @@ export function MoodboardPage() {
       </div>
       {ghost && (() => { const t = TOOLS.find((x) => x.id === ghost.tool)!; const pre = PRESETS[ghost.tool as keyof typeof PRESETS]; const sc = view.s;
         return <div className={`mb-ghost k-${ghost.tool}`} aria-hidden style={{ left: ghost.x - 20 * sc, top: ghost.y - 20 * sc, width: (pre?.w ?? 240) * sc, height: (ghost.tool === 'line' ? 24 : pre?.h ?? 160) * sc }}><Icon name={t.icon} size={22} /><span>{t.label}</span></div>; })()}
+      {picking && <TemplatePicker full={freeCount >= BOARD_LIMIT} onClose={() => setPicking(false)} />}
+      {viewing?.image_src && <PictureViewer src={viewing.image_src} title={viewing.text || 'Picture'} onClose={() => setViewing(null)} />}
       {binOpen && <RemovedPanel boardId={board.id} onClose={() => setBinOpen(false)} onRestored={(ids) => { void reload().then(() => setSel(ids)); }} />}
       {menu && <BoardMenu menu={menu} close={() => { setMenu(null); stage.current?.focus({ preventScroll: true }); }} count={list.length} card={menu.card != null ? items.find((x) => x.id === menu.card) || null : null}
         tintable={tintable} extra={extra} actions={{
@@ -1302,10 +1496,32 @@ export function MoodboardPage() {
 }
 const NO_BOARDS: Board[] = [];
 
-const KIND_LABEL: Record<Kind, string> = { note: 'Note', image: 'Picture', link: 'Link', heading: 'Heading', todo: 'To-do list', column: 'Column', board: 'Board link', swatch: 'Colour', line: 'Line', sketch: 'Sketch', table: 'Table', comment: 'Comment' };
-const KIND_ICON: Record<Kind, string> = { note: 'note', image: 'image', link: 'link', heading: 'heading', todo: 'todo', column: 'column', board: 'boards', swatch: 'swatch', line: 'arrow', sketch: 'pen', table: 'table', comment: 'comment' };
+const KIND_LABEL = { note: 'Note', image: 'Picture', link: 'Link', heading: 'Heading', todo: 'To-do list', column: 'Column', board: 'Board link', swatch: 'Colour', line: 'Line', sketch: 'Sketch', table: 'Table', comment: 'Comment',
+  quote: 'Quote', callout: 'Callout', code: 'Code', date: 'Date', progress: 'Progress', rating: 'Rating', shape: 'Shape', sticker: 'Sticker', frame: 'Section', timeline: 'Timeline', stat: 'Number', cite: 'Reference', divider: 'Divider', matrix: '2 × 2 matrix', palette: 'Palette', proscons: 'Pros and cons' } satisfies Record<Kind, string>;
+const KIND_ICON = { note: 'note', image: 'image', link: 'link', heading: 'heading', todo: 'todo', column: 'column', board: 'boards', swatch: 'swatch', line: 'arrow', sketch: 'pen', table: 'table', comment: 'comment',
+  ...Object.fromEntries(TOOLS.filter((t) => (EXTRA_KINDS as readonly string[]).includes(t.id)).map((t) => [t.id, t.icon])) } as Record<Kind, string>;
 
 /** Every card removed from this board, newest first, each one ready to bring back where it was. Nothing removed is lost. */
+/** A picture at its full quality: fitted to the screen, or at its real size (click to switch), with its pixel size. */
+function PictureViewer({ src, title, onClose }: { src: string; title: string; onClose: () => void }) {
+  const [real, setReal] = useState(false); const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  return (
+    <Overlay onClose={onClose} label={title}>
+      <div className="mb-viewer" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div className="mb-viewer-bar">
+          <span className="t">{title}</span>
+          {size && <span className="faint num">{size.w.toLocaleString()} × {size.h.toLocaleString()} px</span>}
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setReal((v) => !v)}>{real ? 'Fit to screen' : 'Actual size'}</button>
+          <button type="button" className="btn btn-sm" onClick={onClose} data-autofocus>Close</button>
+        </div>
+        <div className={`mb-viewer-pic ${real ? 'real' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+          <img src={src} alt={title} onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onClick={() => setReal((v) => !v)} title={real ? 'Click to fit to the screen' : 'Click for the actual size'} />
+        </div>
+      </div>
+    </Overlay>
+  );
+}
+
 function RemovedPanel({ boardId, onClose, onRestored }: { boardId: number; onClose: () => void; onRestored: (ids: number[]) => void }) {
   const { toast } = useApp();
   const [list, setList] = useState<Item[] | null>(null);
@@ -1314,7 +1530,7 @@ function RemovedPanel({ boardId, onClose, onRestored }: { boardId: number; onClo
   useEffect(() => { void load(); }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
   const say = (it: Item) => {
     const k = it.kind === 'note' && it.color === 'clear' ? 'Text' : KIND_LABEL[it.kind];
-    const words = it.kind === 'todo' ? [it.text, ...(it.data.items || []).map((i) => i.t)].filter(Boolean).join(' · ') : it.kind === 'table' ? [it.text, ...(it.data.rows || []).flat()].filter(Boolean).join(' · ') : it.kind === 'swatch' ? [it.text, it.color?.toUpperCase()].filter(Boolean).join(' ') : it.kind === 'sketch' ? `${(it.data.paths || []).length} strokes` : it.text || it.url || '';
+    const words = cardText(it);
     return { k, words };
   };
   const shown = (list || []).filter((it) => !q || JSON.stringify([it.text, it.url, it.data]).toLowerCase().includes(q.toLowerCase()));
@@ -1408,7 +1624,7 @@ function BoardMenu({ menu, close, card, count, tintable, extra, actions }: { men
         <MenuItem close={close} label={`Remove${many}`} keys="Del" icon="trash" fn={actions.remove} />
       </>) : (<>
         <div className="mi-h">Add here</div>
-        {TOOLS.map((t) => <MenuItem close={close} key={t.id} label={t.id === 'picture' || t.id === 'link' ? `${t.label}…` : t.label} keys={t.key} icon={t.icon} fn={() => actions.tool(t.id)} />)}
+        <div className="mi-tools">{TOOLS.map((t) => <MenuItem close={close} key={t.id} label={t.id === 'picture' || t.id === 'link' || t.id === 'figure' ? `${t.label}…` : t.label} keys={t.key.replace('Shift+', '⇧')} icon={t.icon} fn={() => actions.tool(t.id)} />)}</div>
         <MenuItem close={close} label="Paste here" keys="Ctrl+V" icon="clipboard" fn={actions.paste} />
         <div className="mi-sep" />
         <MenuItem close={close} label="Select all cards" keys="Ctrl+A" fn={actions.all} />

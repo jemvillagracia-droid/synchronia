@@ -17,6 +17,12 @@ contextBridge.exposeInMainWorld('synchronia', {
   relaunch: () => ipcRenderer.invoke('synchronia:relaunch'),
   notify: (title, body) => ipcRenderer.invoke('synchronia:notify', String(title), String(body)),
   edit: (action) => ipcRenderer.invoke('synchronia:edit', String(action)),
+  capture: () => ipcRenderer.invoke('synchronia:capture'),
+  onCaptured: (cb) => {
+    const listener = (_e, r) => cb(r);
+    ipcRenderer.on('synchronia:captured', listener);
+    return () => ipcRenderer.removeListener('synchronia:captured', listener);
+  },
   onDownload: (cb) => {
     const listener = (_e, info) => cb(info);
     ipcRenderer.on('synchronia:download', listener);

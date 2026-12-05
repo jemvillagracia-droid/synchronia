@@ -32,7 +32,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await key('Escape'); ok('Esc closes it', await overlay() === null);
   await key('/'); ok('/ opens global search', await overlay() === 'Global search');
   await key('Escape');
-  await key('C'); ok('C opens Quick Capture', await overlay() === 'Quick Capture');
+  await key('C'); ok('C opens Gestalt Insight', await overlay() === 'Gestalt Insight');
   await w.keyboard.type('hello world');
   await key('A', ['control']); await key('X', ['control']);
   const field = w.locator('.overlay [data-autofocus]').first();
@@ -41,8 +41,8 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await key('A', ['control']); await key('C', ['control']); await key('End'); await key('V', ['control']);
   ok('Ctrl+C copies (pasted again at the end)', await field.inputValue() === 'hello worldhello world', JSON.stringify(await field.inputValue()));
   await key('Z', ['control']); ok('Ctrl+Z undoes the paste', await field.inputValue() === 'hello world', JSON.stringify(await field.inputValue()));
-  await key('Shift', ['shift']); ok('Shift does not close the dialog', await overlay() === 'Quick Capture');
-  await key('Enter'); ok('Enter alone does not submit', await overlay() === 'Quick Capture');
+  await key('Shift', ['shift']); ok('Shift does not close the dialog', await overlay() === 'Gestalt Insight');
+  await key('Enter'); ok('Enter alone does not submit', await overlay() === 'Gestalt Insight');
   await key('Enter', ['control']); await w.waitForTimeout(700);
   const tasks = (await api('GET', '/records/tasks?limit=20')).body;
   ok('Ctrl+Enter saves the dialog', (tasks.items || tasks).some((t) => /hello world/.test(t.title)) && await overlay() === null);
@@ -50,7 +50,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const help = await w.evaluate(() => document.body.innerText.includes('Save the syllabus now'));
   ok('? opens the shortcut list', help);
   await key('Escape');
-  // C typed in a text field must type, not open Quick Capture
+  // C typed in a text field must type, not open Gestalt Insight
   await go('/research'); await w.waitForSelector('#quick-idea'); await w.click('#quick-idea'); await key('c');
   ok('Shortcut letters type normally inside a text field', await w.inputValue('#quick-idea') === 'c' && await overlay() === null, JSON.stringify([await w.inputValue('#quick-idea'), await overlay()]));
   await w.fill('#quick-idea', '');

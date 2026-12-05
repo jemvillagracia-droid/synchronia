@@ -8,7 +8,7 @@ import { tx } from './db.js';
 const CONTEXTS = { general: null, research_projects: 'research_projects', courses: 'courses', syllabi: 'syllabi' };
 const COLORS = ['violet', 'yellow', 'pink', 'green', 'blue', 'orange', 'red', 'teal', 'brown', 'grey', 'white', 'clear'];
 /** Infinite boards a person can keep at once: the General board and the boards made with New board. */
-export const FREE_BOARD_LIMIT = 10;
+export const FREE_BOARD_LIMIT = 30;
 const LOCAL_IMAGE = /^\/api\/doc-images\/\d+$/;
 const num = (v, d, min, max) => { const n = Number(v); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : d; };
 
@@ -88,10 +88,45 @@ export function getBoard(db, userId, id) {
   return { board: b, items: db.prepare('SELECT * FROM moodboard_items WHERE board_id = ? AND deleted_at IS NULL ORDER BY z, id').all(b.id) };
 }
 
-export const KINDS = ['note', 'image', 'link', 'heading', 'todo', 'column', 'board', 'swatch', 'line', 'sketch', 'table', 'comment'];
+export const KINDS = ['note', 'image', 'link', 'heading', 'todo', 'column', 'board', 'swatch', 'line', 'sketch', 'table', 'comment',
+  'quote', 'callout', 'code', 'date', 'progress', 'rating', 'shape', 'sticker', 'frame', 'timeline', 'stat', 'cite', 'divider', 'matrix', 'palette', 'proscons'];
+export const SHAPES = ['rect', 'round', 'ellipse', 'diamond', 'triangle', 'hexagon', 'star', 'cloud'];
 const HEX = /^#[0-9a-f]{6}$/i;
 const cardId = (v) => (v == null || v === '' ? null : Math.round(num(v, 0, 0, 1e12)) || null);
 const MAX_DATA = 400000;
+/** Tables: up to 10,000 rows and 10,000 columns. Only filled cells are kept ("row:column" → text), so a large,
+ *  mostly empty table stays small; the whole table may hold up to about 15 MB of text. */
+export const TABLE_MAX_ROWS = 10000;
+export const TABLE_MAX_COLS = 10000;
+const MAX_TABLE = 15 * 1024 * 1024;
+const MAX_CELL = 5000;
+function cleanTable(d) {
+  const cells = {}; let usedR = 0; let usedC = 0;
+  const put = (r, c, v) => {
+    if (!(r >= 0 && r < TABLE_MAX_ROWS && c >= 0 && c < TABLE_MAX_COLS)) return;
+    const t = String(v ?? '').slice(0, MAX_CELL); if (!t) return;
+    cells[`${r}:${c}`] = t; usedR = Math.max(usedR, r + 1); usedC = Math.max(usedC, c + 1);
+  };
+  let nr; let nc;
+  if (Array.isArray(d.rows)) { // the earlier form: a list of rows
+    const rows = d.rows.slice(0, TABLE_MAX_ROWS);
+    rows.forEach((row, r) => (Array.isArray(row) ? row : []).slice(0, TABLE_MAX_COLS).forEach((v, c) => put(r, c, v)));
+    nr = rows.length; nc = Math.max(0, ...rows.map((x) => (Array.isArray(x) ? Math.min(x.length, TABLE_MAX_COLS) : 0)));
+  } else {
+    for (const [k, v] of Object.entries(d.cells || {})) { const m = /^(\d{1,5}):(\d{1,5})$/.exec(k); if (m) put(Number(m[1]), Number(m[2]), v); }
+    nr = d.nr; nc = d.nc;
+  }
+  const out = {
+    nr: Math.max(usedR, Math.round(num(nr, 3, 1, TABLE_MAX_ROWS))), nc: Math.max(usedC, Math.round(num(nc, 3, 1, TABLE_MAX_COLS))), cells,
+    head: d.head !== false,
+  };
+  if (d.cw && typeof d.cw === 'object') {
+    const cw = {}; let n = 0;
+    for (const [k, v] of Object.entries(d.cw)) { const c = Number(k); if (Number.isInteger(c) && c >= 0 && c < out.nc && n++ < TABLE_MAX_COLS) cw[c] = Math.round(num(v, 120, 40, 1200)); }
+    if (Object.keys(cw).length) out.cw = cw;
+  }
+  return out;
+}
 
 /** Per-kind details: to-do items, line ends, sketch strokes, the linked board. Kept as JSON, checked for shape and size. */
 function cleanData(kind, raw) {
@@ -112,23 +147,36 @@ function cleanData(kind, raw) {
     if ('bend' in d) out.bend = Math.round(num(d.bend, 0, -1e5, 1e5));
     for (const k of ['from', 'to']) { const id = cardId(d[k]); if (id) out[k] = id; }
   }
-  if (kind === 'table' || Array.isArray(d.rows)) {
-    let rows = (Array.isArray(d.rows) ? d.rows : []).slice(0, 200).map((r) => (Array.isArray(r) ? r : []).slice(0, 30).map((c) => String(c ?? '').slice(0, 2000)));
-    if (!rows.length) rows = [['', '', ''], ['', '', ''], ['', '', '']];
-    const width = Math.max(1, ...rows.map((r) => r.length));
-    out.rows = rows.map((r) => [...r, ...Array(width - r.length).fill('')]);
-    out.head = d.head !== false;
-  }
+  if (kind === 'table' || Array.isArray(d.rows) || (d.cells && typeof d.cells === 'object')) Object.assign(out, cleanTable(d));
   if (kind === 'image' && d.caption) out.caption = true;
+  if (kind === 'image' && 'ar' in d) out.ar = num(d.ar, 1, 0.01, 100);
   if (kind === 'comment' && d.resolved) out.resolved = true;
+  const str = (v, max) => String(v ?? '').slice(0, max);
+  const list = (v, n, max) => (Array.isArray(v) ? v : []).slice(0, n).map((x) => str(x, max));
+  switch (kind) {
+    case 'quote': if (d.by) out.by = str(d.by, 300); break;
+    case 'callout': out.icon = str(d.icon || '💡', 16); break;
+    case 'code': if (d.lang) out.lang = str(d.lang, 30); if (d.wrap) out.wrap = true; break;
+    case 'date': out.date = /^\d{4}-\d{2}-\d{2}$/.test(d.date) ? d.date : ''; if (/^\d{2}:\d{2}$/.test(d.time)) out.time = d.time; if (d.done) out.done = true; break;
+    case 'progress': out.value = Math.round(num(d.value, 0, 0, 100)); break;
+    case 'rating': out.value = Math.round(num(d.value, 0, 0, 5) * 2) / 2; break;
+    case 'shape': out.shape = SHAPES.includes(d.shape) ? d.shape : 'round'; if (d.outline) out.outline = true; break;
+    case 'timeline': out.events = (Array.isArray(d.events) ? d.events : []).slice(0, 300).map((e) => ({ d: str(e?.d, 40), t: str(e?.t, 2000), ...(e?.done ? { done: true } : null) })); break;
+    case 'stat': out.value = str(d.value, 40); if (d.delta) out.delta = str(d.delta, 40); break;
+    case 'cite': for (const k of ['au', 'yr', 'ti', 'src', 'doi']) if (d[k]) out[k] = str(d[k], k === 'ti' ? 1000 : 500); if (['apa', 'mla', 'chicago'].includes(d.style)) out.style = d.style; break;
+    case 'matrix': out.q = list(d.q, 4, 5000); while (out.q.length < 4) out.q.push(''); out.ql = list(d.ql, 4, 80); while (out.ql.length < 4) out.ql.push(''); if (d.ax) out.ax = list(d.ax, 2, 80); break;
+    case 'palette': out.colors = (Array.isArray(d.colors) ? d.colors : []).filter((c) => /^#[0-9a-f]{6}$/i.test(c)).slice(0, 12).map((c) => c.toLowerCase()); break;
+    case 'proscons': out.pros = list(d.pros, 200, 2000); out.cons = list(d.cons, 200, 2000); if (d.l) out.l = list(d.l, 2, 40); break;
+    default: break;
+  }
   if (kind === 'sketch' || Array.isArray(d.paths)) {
     out.paths = (Array.isArray(d.paths) ? d.paths : []).slice(0, 2000).map((p) => ({ d: String(p?.d ?? '').replace(/[^MLQZ0-9.,\s-]/g, '').slice(0, 60000), c: /^#[0-9a-f]{6}$/i.test(p?.c) ? p.c : '#e8e8ee', w: num(p?.w, 3, 1, 40) }));
     out.vw = num(d.vw, 320, 1, 1e5); out.vh = num(d.vh, 240, 1, 1e5);
   }
   if (kind === 'board' || 'board_id' in d) out.board_id = d.board_id == null ? null : Math.round(num(d.board_id, 0, 0, 1e12));
-  if ('style' in d) out.style = ['h1', 'h2', 'h3'].includes(d.style) ? d.style : 'h1';
+  if ('style' in d && kind !== 'cite') out.style = ['h1', 'h2', 'h3'].includes(d.style) ? d.style : 'h1';
   const json = JSON.stringify(out);
-  if (json.length > MAX_DATA) throw new HttpError(422, 'This card holds too much (a sketch can have up to about 400 KB of strokes)');
+  if (kind === 'table' ? json.length > MAX_TABLE : json.length > MAX_DATA) throw new HttpError(422, kind === 'table' ? 'This table holds too much text (up to about 15 MB)' : 'This card holds too much (a sketch can have up to about 400 KB of strokes)');
   return json;
 }
 
@@ -177,9 +225,9 @@ function checkConnect(db, b, v, selfId) {
 
 function touch(db, b) { db.prepare("UPDATE moodboards SET updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?").run(b.id); }
 function reindexBoard(db, b) {
-  const words = (d) => { try { const j = JSON.parse(d || '{}'); return [...(j.items || []).map((i) => i.t), ...(j.rows || []).flat()].filter(Boolean).join(' '); } catch { return ''; } };
+  const words = (d) => { try { const j = JSON.parse(d || '{}'); const out = [...(j.items || []).map((i) => i.t), ...(j.events || []).map((e) => `${e.d} ${e.t}`), ...(j.q || []), ...(j.pros || []), ...(j.cons || []), j.by, j.au, j.ti, j.src, j.value]; for (const v of Object.values(j.cells || {})) { out.push(v); if (out.length > 5000) break; } return out.filter(Boolean).join(' ').slice(0, 30000); } catch { return ''; } };
   const text = db.prepare('SELECT text, url, data, kind FROM moodboard_items WHERE board_id = ? AND deleted_at IS NULL').all(b.id)
-    .map((r) => [r.kind === 'swatch' ? null : r.text, r.url, r.kind === 'todo' || r.kind === 'table' ? words(r.data) : null].filter(Boolean).join(' ')).join('\n').slice(0, 60000);
+    .map((r) => [r.kind === 'swatch' ? null : r.text, r.url, ['todo', 'table', 'timeline', 'matrix', 'proscons', 'cite', 'quote', 'stat'].includes(r.kind) ? words(r.data) : null].filter(Boolean).join(' ')).join('\n').slice(0, 60000);
   searchPut(db, 'moodboards', b.id, b.user_id, `Moodboard · ${b.title}`, text);
 }
 
@@ -188,7 +236,7 @@ export function addItem(db, userId, boardId, body = {}) {
   const v = clean(body, false);
   if (v.kind === 'image' && !v.image_src) throw new HttpError(422, 'Choose a picture');
   if (v.kind === 'link' && !v.url) throw new HttpError(422, 'Give the link');
-  if (['todo', 'line', 'sketch', 'board', 'table'].includes(v.kind) && !('data' in v)) v.data = cleanData(v.kind, {});
+  if (['todo', 'line', 'sketch', 'board', 'table', 'callout', 'date', 'progress', 'rating', 'shape', 'timeline', 'stat', 'matrix', 'palette', 'proscons'].includes(v.kind) && !('data' in v)) v.data = cleanData(v.kind, {});
   if (v.kind === 'swatch' && !v.color) v.color = '#8a3ffc';
   checkBoardLink(db, userId, v);
   return tx(db, () => {
