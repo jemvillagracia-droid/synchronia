@@ -29,7 +29,9 @@ const PROFILE_FIELDS = {
 };
 const MODES = ['instructor', 'researcher', 'faculty_development'];
 
-const THEMES = ['violet', 'violet-green', 'crimson-orange', 'orange-white', 'blue-white', 'black-silver', 'pink-green', 'steel-grey', 'light', 'sepia', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
+// Accent themes retired in 1.5.2 (a MAGI palette matches each): saved choices move to the match.
+const RETIRED_THEMES = { 'violet-green': 'magi-eva01', 'crimson-orange': 'magi-gendo', 'orange-white': 'magi-eva00', 'blue-white': 'magi-eva03', 'pink-green': 'magi-eva08', 'steel-grey': 'magi-eva03' };
+const THEMES = ['violet', 'black-silver', 'light', 'sepia', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
 
 export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health = {} } = {}) {
   try { const pp = db.prepare('SELECT paper_size FROM user_profiles ORDER BY user_id LIMIT 1').get(); if (pp) setDefaultPaper(pp.paper_size); } catch { /* before the first profile exists */ }
@@ -115,7 +117,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       notify_sound: p.notify_sound !== 0,
       alarm_style: p.alarm_style === 'beep' ? 'beep' : 'battle',
       alarm_volume: Number.isInteger(p.alarm_volume) ? Math.max(0, Math.min(100, p.alarm_volume)) : 70,
-      theme: THEMES.includes(p.theme) ? p.theme : 'violet',
+      theme: THEMES.includes(p.theme) ? p.theme : RETIRED_THEMES[p.theme] || 'violet',
       paper_size: PAPERS[p.paper_size] ? p.paper_size : 'letter',
       paper_sizes: Object.fromEntries(Object.entries(PAPERS).map(([k, v]) => [k, v.label])),
     };

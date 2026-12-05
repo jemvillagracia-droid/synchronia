@@ -1,26 +1,8 @@
 /* SYNCHRONIA themes (Settings › Appearance). The default is the violet scheme in tokens.css; nothing here applies to it.
-   Dark accent themes recolour the accent and the Central Nexus command deck; Light and Sepia change the surfaces too. */
-html[data-theme='violet-green'] { --accent: #6d2fd6; --accent-hover: #8a4dff; --accent-2: #a6ff5c; --accent-dim: color-mix(in srgb, #6d2fd6 22%, transparent); --accent-line: color-mix(in srgb, #6d2fd6 70%, transparent);
-  --violet: #6d2fd6; --violet-2: #a6ff5c; --violet-dim: color-mix(in srgb, #6d2fd6 22%, transparent); --violet-line: color-mix(in srgb, #6d2fd6 70%, transparent);
-  --nx-second: #7ee03c; --nx-magi: #86d955; --nx-deep-c: #160a26; --nx-base-c: #0a0812; --nx-ink-c: #e3d8ff; --nx-sub-c: #b4e092; --nx-dim-c: #4f5f3a; }
-html[data-theme='crimson-orange'] { --accent: #c4161c; --accent-hover: #e0342b; --accent-2: #ff9a4d; --accent-dim: color-mix(in srgb, #c4161c 22%, transparent); --accent-line: color-mix(in srgb, #c4161c 70%, transparent);
-  --violet: #c4161c; --violet-2: #ff9a4d; --violet-dim: color-mix(in srgb, #c4161c 22%, transparent); --violet-line: color-mix(in srgb, #c4161c 70%, transparent);
-  --nx-second: #ff7a1a; --nx-magi: #ff8a3d; --nx-deep-c: #24070a; --nx-base-c: #0d0606; --nx-ink-c: #ffdccb; --nx-sub-c: #e8a585; --nx-dim-c: #7a3a2a; }
-html[data-theme='orange-white'] { --accent: #c2410c; --accent-hover: #de5a1f; --accent-2: #ffd2b0; --accent-dim: color-mix(in srgb, #c2410c 22%, transparent); --accent-line: color-mix(in srgb, #c2410c 70%, transparent);
-  --violet: #c2410c; --violet-2: #ffd2b0; --violet-dim: color-mix(in srgb, #c2410c 22%, transparent); --violet-line: color-mix(in srgb, #c2410c 70%, transparent);
-  --nx-second: #f6ece4; --nx-magi: #ff9b5c; --nx-deep-c: #24120a; --nx-base-c: #0d0805; --nx-ink-c: #ffeadc; --nx-sub-c: #e6b48f; --nx-dim-c: #7a5030; }
-html[data-theme='blue-white'] { --accent: #2563c9; --accent-hover: #3d7fe6; --accent-2: #a9d4ff; --accent-dim: color-mix(in srgb, #2563c9 22%, transparent); --accent-line: color-mix(in srgb, #2563c9 70%, transparent);
-  --violet: #2563c9; --violet-2: #a9d4ff; --violet-dim: color-mix(in srgb, #2563c9 22%, transparent); --violet-line: color-mix(in srgb, #2563c9 70%, transparent);
-  --nx-second: #e8f2ff; --nx-magi: #9cc8f2; --nx-deep-c: #0a1428; --nx-base-c: #070b12; --nx-ink-c: #dceaff; --nx-sub-c: #97b8de; --nx-dim-c: #3c5578; }
+   Black and silver recolours the accent and the Central Nexus command deck; Light and Sepia change the surfaces too. The MAGI palettes follow below. */
 html[data-theme='black-silver'] { --accent: #4b5563; --accent-hover: #6b7280; --accent-2: #d4d8de; --accent-dim: color-mix(in srgb, #4b5563 22%, transparent); --accent-line: color-mix(in srgb, #4b5563 70%, transparent);
   --violet: #4b5563; --violet-2: #d4d8de; --violet-dim: color-mix(in srgb, #4b5563 22%, transparent); --violet-line: color-mix(in srgb, #4b5563 70%, transparent);
   --nx-second: #9ca3af; --nx-magi: #a7adb5; --nx-deep-c: #111214; --nx-base-c: #050506; --nx-ink-c: #e8eaee; --nx-sub-c: #a6acb6; --nx-dim-c: #4a4f57; }
-html[data-theme='pink-green'] { --accent: #c2337a; --accent-hover: #db4d94; --accent-2: #ff9ccc; --accent-dim: color-mix(in srgb, #c2337a 22%, transparent); --accent-line: color-mix(in srgb, #c2337a 70%, transparent);
-  --violet: #c2337a; --violet-2: #ff9ccc; --violet-dim: color-mix(in srgb, #c2337a 22%, transparent); --violet-line: color-mix(in srgb, #c2337a 70%, transparent);
-  --nx-second: #6fe06f; --nx-magi: #ff86bd; --nx-deep-c: #26091a; --nx-base-c: #0e0609; --nx-ink-c: #ffd9ec; --nx-sub-c: #e5a0c2; --nx-dim-c: #7a3a5a; }
-html[data-theme='steel-grey'] { --accent: #4f6d8a; --accent-hover: #6a89a8; --accent-2: #c7d6e6; --accent-dim: color-mix(in srgb, #4f6d8a 22%, transparent); --accent-line: color-mix(in srgb, #4f6d8a 70%, transparent);
-  --violet: #4f6d8a; --violet-2: #c7d6e6; --violet-dim: color-mix(in srgb, #4f6d8a 22%, transparent); --violet-line: color-mix(in srgb, #4f6d8a 70%, transparent);
-  --nx-second: #e0e6ee; --nx-magi: #9fb4c9; --nx-deep-c: #0e141b; --nx-base-c: #07090c; --nx-ink-c: #e2eaf2; --nx-sub-c: #a3b4c6; --nx-dim-c: #43505e; }
 html[data-theme='black-silver'], html[data-theme='black-silver'] body { --bg: #040404; --bg-1: #0b0b0c; --bg-2: #111113; }
 
 /* ---------- Light surfaces (Light and Sepia) ---------- */

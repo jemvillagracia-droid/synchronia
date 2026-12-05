@@ -3,13 +3,7 @@
 export interface Theme { key: string; label: string; note: string; swatch: [string, string, string]; group?: 'SYNCHRONIA' | 'MAGI' | 'MAGI-CHARACTER' | 'MAGI-UNIT'; tone?: 'light' | 'dark' }
 export const THEMES: Theme[] = [
   { key: 'violet', label: 'Violet (default)', note: 'The SYNCHRONIA scheme', swatch: ['#080808', '#8a3ffc', '#b98aff'] },
-  { key: 'violet-green', label: 'Violet and neon green', note: 'Dark · neon accents', swatch: ['#0a0812', '#6d2fd6', '#a6ff5c'] },
-  { key: 'crimson-orange', label: 'Crimson and orange', note: 'Dark · neon accents', swatch: ['#0d0606', '#c4161c', '#ff9a4d'] },
-  { key: 'orange-white', label: 'Orange and white', note: 'Dark · neon accents', swatch: ['#0d0805', '#c2410c', '#ffd2b0'] },
-  { key: 'blue-white', label: 'Blue and white', note: 'Dark · neon accents', swatch: ['#070b12', '#2563c9', '#a9d4ff'] },
   { key: 'black-silver', label: 'Black and silver', note: 'Dark · neon accents', swatch: ['#040404', '#4b5563', '#d4d8de'] },
-  { key: 'pink-green', label: 'Pink and green', note: 'Dark · neon accents', swatch: ['#0e0609', '#c2337a', '#6fe06f'] },
-  { key: 'steel-grey', label: 'Steel grey', note: 'Dark · neon accents', swatch: ['#07090c', '#4f6d8a', '#c7d6e6'] },
   { key: 'light', label: 'Light', note: 'Light surfaces, violet accent', swatch: ['#ffffff', '#6d28d9', '#efedf6'], tone: 'light' },
   { key: 'sepia', label: 'Sepia', note: 'Warm paper tones for long reading', swatch: ['#fbf6ea', '#6b3fa0', '#efe5cf'], tone: 'light' },
   { key: 'magi', label: 'Default MAGI', note: 'The MAGI System default · green phosphor', group: 'MAGI', swatch: ['#05070a', '#33ff99', '#ff8a3d'], tone: 'dark' },
@@ -32,9 +26,12 @@ export const THEMES: Theme[] = [
   { key: 'magi-eva13', label: 'Evangelion Unit-13', note: 'Twin violet', group: 'MAGI-UNIT', swatch: ['#08070a', '#a566ff', '#5fff9e'], tone: 'dark' },
 ];
 const KEY = 'synchronia-theme';
+/** Accent themes retired in 1.5.2 because a MAGI palette matches them: a saved choice moves to its MAGI match. */
+export const RETIRED: Record<string, string> = { 'violet-green': 'magi-eva01', 'crimson-orange': 'magi-gendo', 'orange-white': 'magi-eva00', 'blue-white': 'magi-eva03', 'pink-green': 'magi-eva08', 'steel-grey': 'magi-eva03' };
 /** Apply a theme to the page (and remember it locally so the next start shows it before the data service answers). */
 export function applyTheme(theme: string | undefined) {
-  const t = THEMES.some((x) => x.key === theme) ? theme! : 'violet';
+  const wanted = theme && RETIRED[theme] ? RETIRED[theme] : theme;
+  const t = THEMES.some((x) => x.key === wanted) ? wanted! : 'violet';
   const root = document.documentElement;
   if (t === 'violet') delete root.dataset.theme; else root.dataset.theme = t;
   // Light-surface themes share the light adjustments (command deck, calendar, timer).

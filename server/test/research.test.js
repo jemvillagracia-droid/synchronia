@@ -241,8 +241,12 @@ test('manuscripts are tracked, not written: a manuscript record links its Word o
 
 test('appearance: the theme preference defaults to violet, is saved, and refuses unknown themes', async () => {
   assert.equal((await call('GET', '/preferences')).body.theme, 'violet');
-  for (const t of ['light', 'sepia', 'crimson-orange', 'violet']) assert.equal((await call('PUT', '/preferences', { theme: t })).body.theme, t);
+  for (const t of ['light', 'sepia', 'magi-gendo', 'black-silver', 'violet']) assert.equal((await call('PUT', '/preferences', { theme: t })).body.theme, t);
   assert.equal((await call('PUT', '/preferences', { theme: 'hacker-green' })).status, 422);
+  // A theme retired in 1.5.2 because a MAGI palette matches it moves to that palette, not back to violet.
+  db.prepare("UPDATE user_profiles SET theme = 'crimson-orange'").run();
+  assert.equal((await call('GET', '/preferences')).body.theme, 'magi-gendo');
+  db.prepare("UPDATE user_profiles SET theme = 'violet'").run();
 });
 
 test('exports follow the chosen paper size; tables stay within the usable width (all six sizes)', async () => {

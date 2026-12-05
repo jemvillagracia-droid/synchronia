@@ -65,7 +65,7 @@ const PT = { letter: [612, 792], folio: [612, 936], a4: [595.3, 841.9], legal: [
   await w.getByRole('button', { name: 'Reset' }).click();
   // Theme: the timer follows the theme accent
   const accent = async () => w.evaluate(() => getComputedStyle(document.querySelector('.tmr-digits .live')).color);
-  const c1 = await accent(); await api('PUT', '/preferences', { theme: 'blue-white' }); await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'blue-white')); await w.waitForTimeout(400);
+  const c1 = await accent(); await api('PUT', '/preferences', { theme: 'magi-eva03' }); await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'blue-white')); await w.waitForTimeout(400);
   ok('Timer colours follow the theme', c1 !== await accent(), `${c1} → ${await accent()}`);
   await w.screenshot({ path: S + '/shots/timer-theme.png' });
   await api('PUT', '/preferences', { theme: 'violet' }); await w.evaluate(() => document.documentElement.setAttribute('data-theme', 'violet'));
