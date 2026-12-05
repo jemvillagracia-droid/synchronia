@@ -1,6 +1,6 @@
 // SYNCHRONIA desktop shell (Electron).
 // Starts the local data service on the loopback interface with a fresh access key, then opens the app window.
-import { app, BrowserWindow, Menu, Notification, dialog, ipcMain, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, Notification, clipboard, dialog, ipcMain, session, shell } from 'electron';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -183,6 +183,34 @@ if (!app.requestSingleInstanceLock()) {
       else if (ctrl && !input.alt && (k === '-' || k === '_' || input.code === 'NumpadSubtract')) { e.preventDefault(); wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3)); }
       else if (ctrl && !input.alt && (k === '0' || input.code === 'Numpad0')) { e.preventDefault(); wc.setZoomLevel(0); }
       else if (k === 'F11' && !ctrl) { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
+    });
+    // Right-click everywhere: editing in text boxes (with spelling suggestions), copying selected text, links and pictures.
+    // Screens with their own right-click menu (the moodboard, checklist boxes) cancel the event, so this one stays away there.
+    win.webContents.on('context-menu', (_e, p) => {
+      const t = [];
+      const sep = () => { if (t.length && t[t.length - 1].type !== 'separator') t.push({ type: 'separator' }); };
+      if (p.isEditable && p.misspelledWord) {
+        for (const w of p.dictionarySuggestions.slice(0, 5)) t.push({ label: w, click: () => win.webContents.replaceMisspelling(w) });
+        if (!p.dictionarySuggestions.length) t.push({ label: 'No spelling suggestions', enabled: false });
+        t.push({ label: 'Add to dictionary', click: () => win.webContents.session.addWordToSpellCheckerDictionary(p.misspelledWord) });
+        sep();
+      }
+      if (p.linkURL && /^https?:\/\//i.test(p.linkURL) && !sameOrigin(p.linkURL)) {
+        t.push({ label: 'Open link', click: () => shell.openExternal(p.linkURL) }, { label: 'Copy link address', click: () => clipboard.writeText(p.linkURL) });
+        sep();
+      }
+      if (p.mediaType === 'image' && p.srcURL) { t.push({ label: 'Copy picture', click: () => win.webContents.copyImageAt(p.x, p.y) }); sep(); }
+      if (p.isEditable) {
+        const f = p.editFlags;
+        t.push({ label: 'Undo', role: 'undo', enabled: f.canUndo }, { label: 'Redo', role: 'redo', enabled: f.canRedo }, { type: 'separator' },
+          { label: 'Cut', role: 'cut', enabled: f.canCut }, { label: 'Copy', role: 'copy', enabled: f.canCopy },
+          { label: 'Paste', role: 'paste', enabled: f.canPaste }, { label: 'Paste as plain text', role: 'pasteAndMatchStyle', enabled: f.canPaste },
+          { type: 'separator' }, { label: 'Select all', role: 'selectAll', enabled: f.canSelectAll });
+      } else if (p.selectionText && p.selectionText.trim()) {
+        t.push({ label: 'Copy', role: 'copy' }, { label: 'Select all', role: 'selectAll' });
+      }
+      while (t.length && t[t.length - 1].type === 'separator') t.pop();
+      if (t.length) Menu.buildFromTemplate(t).popup({ window: win });
     });
     win.once('ready-to-show', () => win.show());
     // An editor with unsaved changes blocks closing; ask what to do instead of discarding silently.

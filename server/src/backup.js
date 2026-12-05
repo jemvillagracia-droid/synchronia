@@ -26,6 +26,7 @@ export function backupNow(db, dataDir, reason = 'manual') {
   const file = path.join(dir, name);
   db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
   prune(dir);
+  try { mirrorPictures(dataDir, dir); } catch { /* reported by healPictures; never fails the database backup */ }
   copyBackup(dataDir, name); // also into the chosen folder, if one is set (never fails the backup)
   return describe(file);
 }
@@ -149,7 +150,8 @@ export function setBackupCopy(dataDir, dir) {
   if (!d) { saveCopyConfig(dataDir, { dir: null }); return getBackupCopy(dataDir); }
   if (!path.isAbsolute(d)) throw new HttpError(422, 'Choose a folder on this computer', { dir: 'Use Choose folder… to pick it' });
   if (!fs.existsSync(d) || !fs.statSync(d).isDirectory()) throw new HttpError(422, 'That folder does not exist', { dir: d });
-  if (path.resolve(d).startsWith(path.resolve(dataDir))) throw new HttpError(422, 'Choose a folder outside the SYNCHRONIA data folder', { dir: d });
+  const rel = path.relative(path.resolve(dataDir), path.resolve(d));
+  if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) throw new HttpError(422, 'Choose a folder outside the SYNCHRONIA data folder', { dir: d });
   try { fs.mkdirSync(copyTarget(d), { recursive: true }); const probe = path.join(copyTarget(d), '.write-test'); fs.writeFileSync(probe, 'ok'); fs.rmSync(probe); }
   catch (e) { throw new HttpError(422, 'SYNCHRONIA cannot write to that folder', { dir: String(e.message).slice(0, 160) }); }
   saveCopyConfig(dataDir, { ...getBackupCopy(dataDir), dir: path.resolve(d), last_error: null });
@@ -172,9 +174,49 @@ export function copyBackup(dataDir, name) {
     fs.copyFileSync(src, tmp); fs.renameSync(tmp, path.join(target, path.basename(name)));
     const auto = fs.readdirSync(target).filter((f) => /-(startup|scheduled)\.db$/.test(f)).sort().reverse();
     for (const f of auto.slice(KEEP_COPIES)) fs.rmSync(path.join(target, f), { force: true });
+    mirrorPictures(dataDir, target);
     saveCopyConfig(dataDir, { ...cfg, last_at: now, last_file: path.basename(name), last_error: null });
   } catch (e) {
     saveCopyConfig(dataDir, { ...cfg, last_error: String(e.message || e).slice(0, 200), last_error_at: now });
   }
   return getBackupCopy(dataDir);
+}
+
+// ── Pictures (moodboards, syllabi, documents) ─────────
+// Pictures are files beside the database, named by their content (sha-256), so a name always means the same picture.
+// Every backup copies the pictures it does not have yet into <backups>/doc-images (and into the chosen copy folder);
+// they are never pruned, so any backup that is restored still has its pictures.
+const PIC_RE = /^[0-9a-f]{32}\.(png|jpe?g|gif|webp|svg|bmp)$/i;
+export function mirrorPictures(dataDir, destRoot) {
+  const src = path.join(dataDir, 'doc-images');
+  if (!fs.existsSync(src)) return 0;
+  const dest = path.join(destRoot, 'doc-images'); fs.mkdirSync(dest, { recursive: true });
+  let n = 0;
+  for (const f of fs.readdirSync(src)) {
+    if (!PIC_RE.test(f) || fs.existsSync(path.join(dest, f))) continue;
+    const tmp = path.join(dest, `.${f}.partial`);
+    fs.copyFileSync(path.join(src, f), tmp); fs.renameSync(tmp, path.join(dest, f)); n++;
+  }
+  return n;
+}
+
+/** At start: any picture the database knows but the data folder lacks (after a restore, or on another computer) is
+ *  brought back from the backup folder or the chosen copy folder. Returns what was restored and what is still missing. */
+export function healPictures(db, dataDir) {
+  const out = { restored: 0, missing: 0 };
+  let rows = [];
+  try { rows = db.prepare('SELECT file FROM doc_images').all(); } catch { return out; }
+  const cfg = getBackupCopy(dataDir);
+  const sources = [path.join(backupDir(dataDir), 'doc-images'), cfg.dir ? path.join(copyTarget(cfg.dir), 'doc-images') : null].filter(Boolean);
+  for (const { file } of rows) {
+    const name = path.basename(String(file || ''));
+    if (!PIC_RE.test(name)) continue;
+    const at = path.join(dataDir, 'doc-images', name);
+    if (fs.existsSync(at)) continue;
+    const from = sources.map((d) => path.join(d, name)).find((f) => fs.existsSync(f));
+    if (!from) { out.missing++; continue; }
+    fs.mkdirSync(path.dirname(at), { recursive: true });
+    fs.copyFileSync(from, at + '.partial'); fs.renameSync(at + '.partial', at); out.restored++;
+  }
+  return out;
 }

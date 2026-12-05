@@ -48,6 +48,16 @@ const P: Record<string, JSX.Element> = {
   history: <><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3.5 4.5V9H8M12 7.5V12l3 2" /></>,
   play: <path d="M7.5 4.5v15l12-7.5z" />,
   bolt: <path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z" />,
+  note: <><path d="M4.5 4.5h15v10l-5 5h-10z" /><path d="M14.5 19.5v-5h5M8 9h8M8 12.5h5" /></>,
+  text: <><path d="M5 6V4.5h14V6M12 4.5v15M9 19.5h6" /></>,
+  heading: <><path d="M5.5 4.5v15M15.5 4.5v15M5.5 12h10M19 9.5l1.5-1v11" /></>,
+  todo: <><rect x="3.5" y="4.5" width="5" height="5" /><path d="m4.6 7 1.2 1.3 2-2.4M11.5 7h9M11.5 16.5h9" /><rect x="3.5" y="14" width="5" height="5" /></>,
+  image: <><rect x="3" y="4.5" width="18" height="15" /><circle cx="9" cy="9.5" r="1.8" /><path d="m3 17 5.5-5 4.5 4 3-2.5 5 4.5" /></>,
+  column: <><rect x="6.5" y="3" width="11" height="18" /><path d="M6.5 7.5h11M9 11h6M9 14.5h6M9 18h4" /></>,
+  boards: <><rect x="3" y="5" width="18" height="14" /><rect x="6" y="8" width="5" height="4" /><rect x="13" y="8" width="5" height="8" /><rect x="6" y="14" width="5" height="2" /></>,
+  swatch: <><path d="M4 3.5h6v13a3 3 0 0 1-6 0z" /><path d="m10 8 4.2-4.2 4.3 4.3L10 16.6M10 16.5h10.5v4H7" /><circle cx="7" cy="16.5" r="1" /></>,
+  arrow: <><path d="M4 20 20 4M11.5 4H20v8.5" /></>,
+  pen: <><path d="m14.5 4.5 5 5L9 20H4v-5z" /><path d="m12.5 6.5 5 5" /></>,
   link: <><path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7l1-1" /></>,
 };
 

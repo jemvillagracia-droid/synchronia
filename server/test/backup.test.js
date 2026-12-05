@@ -76,3 +76,24 @@ test('a snapshot is taken before database updates are applied', () => {
   assert.equal(new DatabaseSync(path.join(dir, 'backups', pre[0]), { readOnly: true }).prepare('SELECT COUNT(*) n FROM schema_migrations').get().n, 1, 'snapshot is the pre-update state');
   db.close();
 });
+
+test('pictures go with every backup and come back when the data folder lacks them (restore, other computer)', () => {
+  const dir = path.join(tmp, 'pics'); fs.mkdirSync(path.join(dir, 'doc-images'), { recursive: true });
+  const db = openDatabase(path.join(dir, 'synchronia.db'));
+  ensureOwner(db);
+  const name = 'a'.repeat(32) + '.png';
+  fs.writeFileSync(path.join(dir, 'doc-images', name), Buffer.from('picture bytes'));
+  db.prepare('INSERT INTO doc_images (user_id, file, mime, width, height, bytes, sha256, name) VALUES (1, ?, ?, 1, 1, 13, ?, ?)').run(`doc-images/${name}`, 'image/png', 'a'.repeat(64), 'moodboard.png');
+  const copyTo = path.join(tmp, 'pics-cloud'); fs.mkdirSync(copyTo);
+  b.setBackupCopy(dir, copyTo);
+  b.backupNow(db, dir, 'manual');
+  assert.ok(fs.existsSync(path.join(dir, 'backups', 'doc-images', name)), 'picture copied beside the backups');
+  assert.ok(fs.existsSync(path.join(b.copyTarget(copyTo), 'doc-images', name)), 'and into the folder for other computers');
+  fs.rmSync(path.join(dir, 'doc-images', name));
+  assert.deepEqual(b.healPictures(db, dir), { restored: 1, missing: 0 });
+  assert.equal(fs.readFileSync(path.join(dir, 'doc-images', name), 'utf8'), 'picture bytes');
+  // Only the cloud copy left (another computer): still brought back
+  fs.rmSync(path.join(dir, 'doc-images', name)); fs.rmSync(path.join(dir, 'backups', 'doc-images', name));
+  assert.deepEqual(b.healPictures(db, dir), { restored: 1, missing: 0 });
+  db.close();
+});

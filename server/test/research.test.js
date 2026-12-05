@@ -287,6 +287,62 @@ test('moodboards: one per place of work; notes, stored pictures and links; searc
   assert.equal((await call('GET', '/moodboards/for?type=courses&id=99999')).status, 404);
 });
 
+test('moodboards: up to 10 infinite boards; rename and delete; batch paste; every tool kind; columns; undo', async () => {
+  const g = (await call('GET', '/moodboards/for?type=general')).body.board;
+  const made = [];
+  for (let i = 0; i < 20; i++) { const r = await call('POST', '/moodboards', { title: `Board ${i}` }); if (r.status !== 201) { assert.equal(r.status, 422); assert.match(r.body.error || JSON.stringify(r.body), /up to 10/); break; } made.push(r.body); }
+  assert.equal(made.length, 9, 'General plus nine new boards make ten');
+  assert.deepEqual((await call('GET', '/moodboards/limits')).body, { free_boards: 10, limit: 10 });
+  assert.equal((await call('PATCH', `/moodboards/${made[0].id}`, { title: 'Thesis ideas' })).body.title, 'Thesis ideas');
+  assert.equal((await call('PATCH', `/moodboards/${made[0].id}`, { title: '  ' })).status, 422);
+  assert.equal((await call('DELETE', `/moodboards/${g.id}`)).status, 422, 'the General board stays');
+  const b = made[1].id;
+  // Every tool kind
+  const col = (await call('POST', `/moodboards/${b}/items`, { kind: 'column', text: 'Sources', x: 0, y: 0, w: 280, h: 140 })).body;
+  const todo = await call('POST', `/moodboards/${b}/items`, { kind: 'todo', text: 'Next', data: { items: [{ t: 'Email the panel', done: false }, { t: 'Book room', done: true }] }, parent_id: col.id });
+  assert.equal(todo.status, 201); assert.equal(todo.body.parent_id, col.id);
+  assert.deepEqual(JSON.parse(todo.body.data).items[1], { t: 'Book room', done: true });
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'heading', text: 'Chapter 2' })).status, 201);
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'swatch', color: '#12AB34' })).body.color, '#12ab34');
+  assert.equal(JSON.parse((await call('POST', `/moodboards/${b}/items`, { kind: 'line', data: { dx: -120, dy: 60, arrow: false } })).body.data).dx, -120);
+  const sk = (await call('POST', `/moodboards/${b}/items`, { kind: 'sketch', data: { paths: [{ d: 'M1 2 Q3 4 5 6<script>', c: '#ffffff', w: 4 }], vw: 320, vh: 240 } })).body;
+  assert.equal(JSON.parse(sk.data).paths[0].d, 'M1 2 Q3 4 5 6', 'sketch paths keep only path commands');
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'board', data: { board_id: made[0].id } })).status, 201);
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'board', data: { board_id: 999999 } })).status, 422);
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'widget' })).status, 422);
+  assert.equal((await call('POST', `/moodboards/${b}/items`, { kind: 'column', parent_id: col.id })).status, 422, 'no columns in columns');
+  assert.equal((await call('PATCH', `/moodboards/items/${sk.id}`, { parent_id: sk.id })).status, 422);
+  assert.ok(JSON.stringify((await call('GET', '/search?q=panel')).body).includes('Moodboard'), 'to-do items are searchable');
+  // Batch paste: a column with its cards keeps them together on another board
+  const pasted = await call('POST', `/moodboards/${made[2].id}/items/batch`, { items: [{ kind: 'note', text: 'In col', parent_ref: 'c1', x: 0, y: 0 }, { kind: 'column', text: 'Copy', ref: 'c1', x: 50, y: 50 }] });
+  assert.equal(pasted.status, 201); assert.equal(pasted.body[0].parent_id, pasted.body[1].id);
+  assert.equal((await call('POST', `/moodboards/${b}/items/batch`, { items: [{ kind: 'note' }, { kind: 'image', image_src: 'https://x.example/a.png' }] })).status, 422);
+  assert.equal((await call('GET', `/moodboards/${b}`)).body.items.length, 7, 'a refused batch adds nothing');
+  // Removing a column lets its cards go onto the board; Undo brings the column back
+  assert.equal((await call('DELETE', `/moodboards/items/${col.id}`)).status, 200);
+  assert.equal((await call('GET', `/moodboards/${b}`)).body.items.find((i) => i.id === todo.body.id).parent_id, null);
+  const back = await call('POST', '/moodboards/items/restore', { ids: [col.id] });
+  assert.equal(back.body.length, 1);
+  assert.equal((await call('PATCH', `/moodboards/items/${todo.body.id}`, { parent_id: col.id })).body.parent_id, col.id);
+  // Recently removed: every removed card is listed and can come back
+  const extra = (await call('POST', `/moodboards/${b}/items`, { kind: 'note', text: 'Keep me safe' })).body;
+  await call('DELETE', `/moodboards/items/${extra.id}`);
+  assert.equal((await call('GET', `/moodboards/${b}/removed`)).body[0].id, extra.id, 'newest first');
+  assert.equal((await call('POST', '/moodboards/items/restore', { ids: [extra.id] })).body[0].text, 'Keep me safe');
+  // Deleting a board frees a place for a new one
+  assert.equal((await call('DELETE', `/moodboards/${made[8].id}`)).status, 200);
+  assert.equal((await call('GET', `/moodboards/${made[8].id}`)).status, 404);
+  const del = (await call('GET', '/moodboards/deleted')).body;
+  assert.ok(del.some((x) => x.id === made[8].id && x.items >= 0), 'deleted boards are listed');
+  // Bring a deleted board back, with its cards
+  await call('POST', `/moodboards/${made[3].id}/items`, { kind: 'heading', text: 'Board three heading' });
+  assert.equal((await call('DELETE', `/moodboards/${made[3].id}`)).status, 200);
+  assert.equal((await call('POST', `/moodboards/${made[3].id}/restore`)).status, 200);
+  assert.equal((await call('GET', `/moodboards/${made[3].id}`)).body.items[0].text, 'Board three heading');
+  assert.equal((await call('POST', '/moodboards', { title: 'Room again' })).status, 201);
+  assert.equal((await call('POST', `/moodboards/${made[8].id}/restore`)).status, 422, 'no more than ten, even when bringing one back');
+});
+
 test('scale: the board builds only the newest cards per stage, the Projects tab pages, and exports keep every reference', async () => {
   const ids = [];
   for (let i = 0; i < 30; i++) ids.push((await call('POST', '/records/research_projects', { title: `Scale board project ${i}`, stage: 'idea', tags: i % 2 ? 'odd-tag' : 'even-tag' })).body.id);

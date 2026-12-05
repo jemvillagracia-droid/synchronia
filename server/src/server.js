@@ -5,7 +5,7 @@ import { openDatabase } from './db.js';
 import { createApp } from './app.js';
 import { rebuildSearchIndex } from './repo.js';
 import { DB_PATH } from './config.js';
-import { applyPendingRestore, backupNow, integrity } from './backup.js';
+import { applyPendingRestore, backupNow, healPictures, integrity } from './backup.js';
 
 const SIX_HOURS = 6 * 3600 * 1000;
 
@@ -13,7 +13,7 @@ export async function startServer({ port = 0, host = '127.0.0.1', accessToken = 
   const dataDir = path.dirname(DB_PATH);
   const restore = applyPendingRestore(dataDir, DB_PATH);
   const db = openDatabase(DB_PATH);
-  const health = { integrity: integrity(db), restore, last_backup: null };
+  const health = { integrity: integrity(db), restore, last_backup: null, pictures: healPictures(db, dataDir) };
   rebuildSearchIndex(db);
   // Automatic backups: at every start (when there is data) and every six hours while the app is open.
   const auto = (reason) => {
