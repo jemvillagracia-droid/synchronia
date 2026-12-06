@@ -4,7 +4,7 @@
 const { _electron } = require('playwright'); const fs = require('fs'); const path = require('path');
 const OUT = path.resolve(process.argv[2] || 'layout-shots'); fs.mkdirSync(OUT, { recursive: true }); const SCALE = process.argv[3] || '1';
 const S = fs.mkdtempSync(path.join(require('os').tmpdir(), 'synchronia-layout-'));
-const PAGES = ['/', '/calendar', '/academic', '/research', '/research?tab=projects', '/research?tab=literature', '/portfolio', '/portfolio/profile', '/portfolio/timeline', '/portfolio/education', '/credentials', '/cv', '/intelligence', '/knowledge', '/settings', '/timer', '/moodboard'];
+const PAGES = ['/', '/calendar', '/academic', '/research', '/research?tab=projects', '/research?tab=literature', '/portfolio', '/portfolio/profile', '/portfolio/timeline', '/portfolio/education', '/credentials', '/cv', '/intelligence', '/knowledge', '/settings', '/timer', '/moodboard', '/system-check'];
 const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]];
 (async () => {
   const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', `--force-device-scale-factor=${SCALE}`, path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S, SYNCHRONIA_DOWNLOAD_DIR: S }, timeout: 180000 });

@@ -32,7 +32,7 @@ const SKIP = /^(delete|remove|discard|sign out|quit|exit|restore|reset everythin
   const cv = (await api('POST', '/cv', { name: 'Academic CV', cv_type: 'academic' })).body;
   const mb = (await api('GET', '/moodboards/for?type=general')).body;
   // ---- pages to crawl
-  const pages = ['/', '/calendar', '/timer', '/moodboard', '/academic', `/academic/courses/${made.courses}`, `/academic/syllabi/${made.syllabi}`, '/research', `/research/projects/${made.research_projects}`, `/research/instruments/${made.research_instruments}`,
+  const pages = ['/', '/calendar', '/timer', '/moodboard', '/system-check', '/academic', `/academic/courses/${made.courses}`, `/academic/syllabi/${made.syllabi}`, '/research', `/research/projects/${made.research_projects}`, `/research/instruments/${made.research_instruments}`,
     '/portfolio', '/portfolio/profile', '/portfolio/timeline', '/portfolio/education', '/portfolio/publications', '/credentials', '/cv', cv?.id ? `/cv/${cv.id}` : null, mb?.id ? `/moodboard/${mb.id}` : null, '/intelligence', '/knowledge', '/settings'].filter(Boolean);
   const go = async (r) => { await w.evaluate((r) => { history.pushState({}, '', r); dispatchEvent(new PopStateEvent('popstate')); }, r); await w.waitForTimeout(700); };
   const calm = async () => { for (let i = 0; i < 3; i++) { if (!(await w.locator('.overlay, .modal, .palette, .context-pop, [role=menu]').count())) break; await w.keyboard.press('Escape'); await w.waitForTimeout(150); } };
