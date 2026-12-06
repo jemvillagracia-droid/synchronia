@@ -12,6 +12,9 @@ type Status = 'ok' | 'warn' | 'fail' | 'info';
 interface Check { id: string; area: string; title: string; status: Status; detail: string; fix?: { action: string; label: string }; local?: () => void | Promise<void> }
 interface Report { at: string; version: string; took_ms: number; status: Status; counts: Record<Status, number>; checks: Check[] }
 
+const pl = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
+const STASH = 'synchronia-moodboard-unsaved';
+
 const LAMP: Record<Status, string> = { ok: 'OK', warn: 'CHECK', fail: 'PROBLEM', info: 'NOTE' };
 const ORDER: Status[] = ['fail', 'warn', 'info', 'ok'];
 
@@ -24,9 +27,16 @@ async function windowChecks(): Promise<Check[]> {
     add('storage', 'Window storage', 'ok', 'Settings and unsaved typing can be kept on this computer.');
   } catch { add('storage', 'Window storage', 'warn', 'This window cannot keep anything on this computer, so typing that is not saved yet would be lost if the app closed.'); }
   try {
-    const s = JSON.parse(localStorage.getItem('synchronia-moodboard-unsaved') || '{}') as Record<string, { board: number }>;
+    const s = JSON.parse(localStorage.getItem(STASH) || '{}') as Record<string, { board: number }>;
     const boards = [...new Set(Object.values(s).map((e) => e.board))];
-    if (boards.length) add('unsaved', 'Unsaved moodboard changes', 'warn', `${Object.keys(s).length} change(s) on ${boards.length} board(s) are kept on this computer but not yet in the database. Opening the board saves them.`, { fix: { action: `open:${boards[0]}`, label: 'Open the board' } });
+    // Changes kept for a board that was deleted since can never be saved: offer to let them go instead.
+    let live: number[] | null = null;
+    if (boards.length) { try { live = (await api.get<{ id: number }[]>('/moodboards')).map((b) => b.id); } catch { live = null; } }
+    const gone = live ? boards.filter((b) => !live!.includes(b)) : [];
+    const open = boards.filter((b) => !gone.includes(b));
+    const n = Object.keys(s).length;
+    if (open.length) add('unsaved', 'Unsaved moodboard changes', 'warn', `${pl(n, 'change')} on ${pl(boards.length, 'board')} ${n === 1 ? 'is' : 'are'} kept on this computer but not yet in the database. Opening the board saves ${n === 1 ? 'it' : 'them'}.`, { fix: { action: `open:${open[0]}`, label: open.length > 1 ? 'Open the first board' : 'Open the board' } });
+    else if (gone.length) add('unsaved', 'Unsaved moodboard changes', 'info', `${pl(n, 'change')} kept on this computer belong to a board that has since been deleted, so ${n === 1 ? 'it' : 'they'} cannot be saved.`, { fix: { action: 'discard-unsaved', label: 'Let them go' } });
     else add('unsaved', 'Unsaved moodboard changes', 'ok', 'None; every change is in the database.');
   } catch { add('unsaved', 'Unsaved moodboard changes', 'info', 'Could not be read.'); }
   try {
@@ -65,10 +75,14 @@ export function SystemCheckPage() {
   async function fix(c: Check) {
     if (!c.fix) return;
     if (c.fix.action.startsWith('open:')) { navigate(`/moodboard/${c.fix.action.slice(5)}`); return; }
+    if (c.fix.action === 'discard-unsaved') {
+      try { localStorage.removeItem(STASH); } catch { /* storage blocked */ }
+      toast('The changes for the deleted board were let go.', 'ok'); void run(); return;
+    }
     setBusy(c.id);
     try {
-      const r = await api.post<{ done: string; check: Report }>('/system/check/fix', { action: c.fix.action });
-      toast(r.done, 'ok'); await merge(r.check);
+      const r = await api.post<{ done: string; partial?: boolean; check: Report }>('/system/check/fix', { action: c.fix.action });
+      toast(r.done, r.partial ? 'info' : 'ok'); await merge(r.check);
     } catch (e) { toast(`Not repaired: ${(e as Error).message}`, 'error'); }
     finally { setBusy(null); }
   }

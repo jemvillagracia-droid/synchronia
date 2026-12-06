@@ -253,10 +253,11 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
   api.get('/system/check', (_req, res) => res.json(systemCheck(db, { dataDir, health })));
   api.post('/system/check/fix', (req, res) => {
     const action = String(req.body?.action || '');
-    const done = systemFix(db, action, { dataDir, health });
-    if (done == null) throw new HttpError(422, 'Unknown repair', { action: 'One of: optimize, checkpoint, reindex, heal-pictures, backup' });
+    const r = systemFix(db, action, { dataDir, health });
+    if (r == null) throw new HttpError(422, 'Unknown repair', { action: 'One of: optimize, checkpoint, reindex, heal-pictures, backup' });
+    const done = typeof r === 'string' ? r : r.text; const partial = typeof r === 'object' && !!r.partial;
     audit(db, req.user.id, 'system', null, 'settings', `System Check repair: ${done}`);
-    res.json({ done, check: systemCheck(db, { dataDir, health }) });
+    res.json({ done, partial, check: systemCheck(db, { dataDir, health }) });
   });
   api.get('/system/backups', (_req, res) => res.json(dataDir ? listBackups(dataDir) : []));
   api.post('/system/backups', (req, res) => {

@@ -2531,3 +2531,5 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 /* Gestalt Insight: one height for every kind, so switching kinds does not make the pop-up jump about. */
 .modal.gi { min-height: min(650px, calc(100vh - 48px)); }
 .modal.gi .modal-body { flex: 1 1 auto; }
+/* System Check on light themes: darker lamp colours so CHECK / PROBLEM / OK stay readable on white. */
+:is(html[data-tone='light']) .syscheck { --sc-ok: #13804f; --sc-warn: #9a5b00; --sc-fail: #c4283a; --sc-info: #6d28d9; }

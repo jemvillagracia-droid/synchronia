@@ -39,8 +39,15 @@ test('a healthy installation: every check runs, nothing fails', async () => {
   assert.equal(find(r, 'search').status, 'ok');
   assert.equal(r.counts.fail, 0, JSON.stringify(r.checks.filter((c) => c.status === 'fail')));
   for (const c of r.checks) { assert.ok(['ok', 'warn', 'fail', 'info'].includes(c.status)); assert.ok(c.detail.length > 3 && c.title && c.area); }
-  assert.equal(find(r, 'backup').status, 'warn', 'no backup yet');
-  assert.equal(find(r, 'backup').fix.action, 'backup');
+  // Nothing to keep yet: no backup is not a problem, and nothing reads "(s)"
+  assert.equal(find(r, 'backup').status, 'info', 'an empty installation is not warned');
+  assert.equal(find(r, 'backup').fix, undefined);
+  assert.ok(!r.checks.some((c) => /\(s\)/.test(c.detail)), r.checks.map((c) => c.detail).filter((d) => /\(s\)/.test(d)).join(' | '));
+  // Once there is something to keep, a missing backup is worth a look, with a way to make one
+  await call('POST', '/records/courses', { code: 'EDUC 101', title: 'Foundations of Education', units: 3 });
+  const r2 = (await call('GET', '/system/check')).body;
+  assert.equal(find(r2, 'backup').status, 'warn', 'no backup yet');
+  assert.equal(find(r2, 'backup').fix.action, 'backup');
 });
 
 test('problems are found and the repairs fix them', async () => {
