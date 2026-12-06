@@ -249,3 +249,115 @@ export async function renderRestored(): Promise<AudioBuffer> {
   timpani(ctx, bus, at(1.5), 38, 0.5); cymbal(ctx, bus, at(1.5), 0.08);
   return normalise(await ctx.startRendering(), 0.75);
 }
+
+// ── "Standby": the music under a running countdown. ─────────────────────────────────────────────────────────────
+// Written separately from the march on purpose: it is calmer, longer (32 bars, about 71 seconds, so a 25-minute session
+// does not hear the same few seconds a hundred times) and quieter, and the march itself is kept for time-up, so the
+// end of the countdown still stands out. Same key (D minor) and the same opening interval (A up to D) as the fanfare,
+// so the two belong together. Four 8-bar sections that build and then thin out again, so the loop closes softly.
+const F_BPM = 108;
+const F_BEAT = 60 / F_BPM;
+const F_BARS = 32;
+export const FOCUS_SECONDS = F_BARS * 4 * F_BEAT;
+// Dm | Bb | F | C | Dm | Gm | Bb | A
+const F_CHORDS: number[][] = [[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [48, 55, 60, 64], [50, 57, 62, 65], [43, 55, 58, 62], [46, 53, 58, 62], [45, 52, 57, 61]];
+const F_ROOTS = [38, 34, 41, 36, 38, 31, 34, 33];
+// Horn melody over one 8-bar phrase: [beat, beats, note]. Section D plays it an octave up, lighter.
+const F_TUNE: [number, number, number][] = [
+  [0, 1, 69], [1, 3, 74], [4, 1.5, 77], [5.5, 0.5, 76], [6, 2, 74],
+  [8, 1, 72], [9, 1, 74], [10, 2, 77], [12, 2, 76], [14, 2, 72],
+  [16, 1, 69], [17, 3, 74], [20, 1, 77], [21, 1, 79], [22, 2, 81],
+  [24, 2, 82], [26, 1, 81], [27, 1, 79], [28, 4, 76],
+];
+
+/** A soft string pad: slow bow, no tremolo. */
+function pad(ctx: Ctx, bus: Bus, t: number, dur: number, notes: number[], vel: number, pan = -0.25) {
+  const out = ctx.createGain();
+  out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vel, t + 0.6); out.gain.setValueAtTime(vel, t + dur - 0.1); out.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.8);
+  const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 1800; filt.Q.value = 0.5;
+  for (const m of notes) for (const c of [-7, 6]) {
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = c;
+    o.connect(filt); o.start(t); o.stop(t + dur + 0.9);
+  }
+  filt.connect(out);
+  panTo(ctx, out, pan, bus, 0.55);
+}
+
+/** A plucked note (harp-like): bright attack that darkens quickly. */
+function pluck(ctx: Ctx, bus: Bus, t: number, midi: number, vel: number, pan: number) {
+  const f = mtof(midi); const out = ctx.createGain();
+  out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(vel, t + 0.004); out.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+  const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.setValueAtTime(f * 8, t); filt.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.35);
+  const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
+  const o2 = ctx.createOscillator(); o2.type = 'square'; o2.frequency.value = f; const g2 = ctx.createGain(); g2.gain.value = 0.18;
+  o.connect(filt); o2.connect(g2); g2.connect(filt); filt.connect(out);
+  for (const x of [o, o2]) { x.start(t); x.stop(t + 1); }
+  panTo(ctx, out, pan, bus, 0.4);
+}
+
+function kick(ctx: Ctx, bus: Bus, t: number, vel: number) {
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vel, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+  o.connect(g); o.start(t); o.stop(t + 0.4);
+  panTo(ctx, g, 0, bus, 0.05);
+}
+
+function hat(ctx: Ctx, bus: Bus, t: number, vel: number) {
+  const n = ctx.createBufferSource(); n.buffer = bus.noise;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 7500;
+  const g = ctx.createGain(); g.gain.setValueAtTime(vel, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  n.connect(hp); hp.connect(g); n.start(t, (t * 5.71) % 3); n.stop(t + 0.06);
+  panTo(ctx, g, 0.3, bus, 0.15);
+}
+
+function focusScore(ctx: Ctx, bus: Bus) {
+  const at = (beat: number) => beat * F_BEAT;
+  for (let bar = 0; bar < F_BARS; bar++) {
+    const sec = Math.floor(bar / 8); const i = bar % 8; const b0 = bar * 4;
+    const chord = F_CHORDS[i]; const root = F_ROOTS[i];
+    // How full each section is: A quiet, B and C fuller, D thinning out back towards A.
+    const lift = [0.85, 1, 1.1, 0.9][sec];
+    pad(ctx, bus, at(b0), 4 * F_BEAT, chord.slice(1).map((m) => m + 12), 0.022 * lift);
+    // Pulsing bass on eighths, softer on the offbeats
+    for (let e = 0; e < 8; e++) bass(ctx, bus, at(b0 + e / 2), F_BEAT * 0.4, root + (e === 6 ? 7 : 0), (e % 2 ? 0.07 : 0.1) * lift);
+    // Kick on 1 and 3; hats on the offbeats from section B; a light snare on 4 in section C
+    kick(ctx, bus, at(b0), 0.32 * lift); kick(ctx, bus, at(b0 + 2), 0.24 * lift);
+    if (sec >= 1) for (let e = 1; e < 8; e += 2) hat(ctx, bus, at(b0 + e / 2), 0.05 * lift);
+    if (sec === 2) snare(ctx, bus, at(b0 + 3), 0.09);
+    // Harp arpeggio in sections B, C and D
+    if (sec >= 1) {
+      const arp = [chord[1], chord[2], chord[3], chord[2] + 12, chord[3] + 12, chord[2] + 12, chord[3], chord[2]].map((m) => m + 12);
+      arp.forEach((m, k) => pluck(ctx, bus, at(b0 + k / 2), m, (k % 2 ? 0.035 : 0.05) * lift, k % 2 ? 0.35 : -0.35));
+    }
+    // Phrase end: a soft timpani swell into the next section
+    if (i === 7 && sec < 3) timpani(ctx, bus, at(b0 + 3), root + 7, 0.18);
+  }
+  // Horn melody in B and D (D an octave up and lighter); a high string counter-line in C
+  for (const [b, l, m] of F_TUNE) {
+    brass(ctx, bus, at(32 + b), l * F_BEAT * 0.95, m - 12, 0.07, 0.15, 0.55);
+    brass(ctx, bus, at(96 + b), l * F_BEAT * 0.95, m, 0.045, 0.15, 0.5);
+  }
+  for (let k = 0; k < 8; k++) pad(ctx, bus, at(64 + k * 4), 4 * F_BEAT, [F_CHORDS[k][3] + 24], 0.016, 0.3);
+  cymbal(ctx, bus, at(32), 0.05); cymbal(ctx, bus, at(64), 0.06);
+}
+
+/** Renders "Standby" as a seamless loop, gentler and quieter than the march. */
+export async function renderFocusLoop(): Promise<AudioBuffer> {
+  const loopLen = Math.round(FOCUS_SECONDS * SR); const tail = Math.round(3 * SR);
+  const ctx = new OfflineAudioContext(2, loopLen + tail, SR);
+  const master = ctx.createGain(); master.gain.value = 0.9;
+  const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -22; comp.ratio.value = 2; comp.attack.value = 0.02; comp.release.value = 0.3; comp.knee.value = 10;
+  const dry = ctx.createGain(); dry.gain.value = 0.55;
+  const verb = ctx.createConvolver(); verb.buffer = impulse(ctx, 3);
+  const wet = ctx.createGain(); wet.gain.value = 0.6;
+  dry.connect(comp); wet.connect(verb); verb.connect(comp); comp.connect(master); master.connect(ctx.destination);
+  focusScore(ctx, { dry, wet, noise: noiseBuffer(ctx, 4) });
+  const full = await ctx.startRendering();
+  const out = new AudioBuffer({ numberOfChannels: 2, length: loopLen, sampleRate: SR });
+  for (let c = 0; c < 2; c++) {
+    const src = full.getChannelData(c); const dst = out.getChannelData(c);
+    dst.set(src.subarray(0, loopLen));
+    for (let i = 0; i < tail; i++) dst[i] += src[loopLen + i];
+  }
+  return normalise(out, 0.7);
+}

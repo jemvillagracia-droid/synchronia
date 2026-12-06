@@ -2,7 +2,7 @@
 // across pages and survives a restart of the app. Alerts fire at the warning marks and when time runs out.
 import { useSyncExternalStore } from 'react';
 import { desktop } from './desktop';
-import { musicPlaying, playBattleLoop, playCue, playMusic, stopAlarm, stopMusic } from './alarm';
+import { musicPlaying, playBattleLoop, playCue, playMusic, setMusicVolume, stopAlarm, stopMusic } from './alarm';
 
 export type TimerMode = 'idle' | 'running' | 'paused' | 'down';
 export interface TimerState {
@@ -43,6 +43,7 @@ export const timer = {
     stopAlarm();
     if (state.mode !== 'running') sound('engage');
     const rem = state.mode === 'down' || state.mode === 'idle' && state.remainingMs <= 0 ? state.durationMs : state.remainingMs;
+    if (state.mode === 'idle' || state.mode === 'down') stopMusic(0.05); // a new countdown: the music starts from the beginning
     set({ mode: 'running', endsAt: Date.now() + rem, remainingMs: rem, warned: WARN_AT.filter((w) => rem <= w) });
     syncMusic();
   },
@@ -83,14 +84,18 @@ if (typeof window !== 'undefined') window.setInterval(tick, 250);
 /** The music should play while a countdown (not a recharge break) runs, music is on and sound is on. */
 const musicWanted = () => { const p = notificationPrefs(); return state.mode === 'running' && !state.recharge && state.music && !state.muted && p.sound; };
 let musicTry = 0;
+let musicVol = -1;
 function syncMusic() {
-  if (!musicWanted()) { stopMusic(); return; }
-  if (musicPlaying()) return;
-  musicTry = Date.now(); void playMusic(notificationPrefs().volume);
+  // Paused or switched off: remember the place, so it carries on from there. Reset and time-up start it over.
+  if (!musicWanted()) { stopMusic(0.8, state.mode === 'paused' || (state.mode === 'running' && !state.recharge)); return; }
+  const v = notificationPrefs().volume;
+  if (musicPlaying()) { if (v !== musicVol) { musicVol = v; setMusicVolume(v); } return; }
+  musicTry = Date.now(); musicVol = v; void playMusic(v);
 }
 // Keeps it so after the app reopens mid-countdown (audio may only start after the first click), or a sound setting changes.
 if (typeof window !== 'undefined') window.setInterval(() => {
-  if (musicWanted() ? !musicPlaying() && Date.now() - musicTry > 3000 : musicPlaying()) syncMusic();
+  // …and follows the volume in Settings › Notifications as it is moved.
+  if (musicWanted() ? !musicPlaying() && Date.now() - musicTry > 3000 || musicPlaying() && notificationPrefs().volume !== musicVol : musicPlaying()) syncMusic();
 }, 1000);
 
 /** Settings › Notifications, mirrored here so the timer can honour them at any moment. */

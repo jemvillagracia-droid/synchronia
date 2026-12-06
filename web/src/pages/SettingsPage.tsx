@@ -49,7 +49,7 @@ function AlarmSound() {
       </button>
       <p className="faint" style={{ margin: 0, fontSize: 13, flexBasis: '100%' }}>
         {style === 'battle'
-          ? '“Operation Sortie”, an original battle march made for SYNCHRONIA: a short brass call at the warnings, and at “system down” the full march, looping until you choose recharge, restart, silence or dismiss (it stops by itself after 5 minutes).'
+          ? '“Operation Sortie”, an original battle march made for SYNCHRONIA: a short brass call at the warnings, and at “system down” the full march, looping until you choose recharge, restart, silence or dismiss (it stops by itself after 5 minutes). While the timer runs, a calmer piece, “Standby”, plays at this volume (Music on or off on the timer).'
           : 'Short beeps at the warnings and at “system down”.'}
       </p>
     </div>

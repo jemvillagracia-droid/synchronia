@@ -47,6 +47,7 @@ const P: Record<string, JSX.Element> = {
   sliders: <><path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1" /><path d="M15 4.5v4M9 10v4M17 15.5v4" /></>,
   history: <><path d="M3.5 12a8.5 8.5 0 1 0 2.5-6" /><path d="M3.5 4.5V9H8M12 7.5V12l3 2" /></>,
   play: <path d="M7.5 4.5v15l12-7.5z" />,
+  music: <><path d="M9 18V5l11-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="17" cy="16" r="3" /></>,
   pulse: <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />,
   snip: <><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" /><circle cx="12" cy="12" r="3" /></>,
   bolt: <path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z" />,

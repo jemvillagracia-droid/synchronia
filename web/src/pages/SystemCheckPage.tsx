@@ -40,8 +40,9 @@ async function windowChecks(): Promise<Check[]> {
     else add('unsaved', 'Unsaved moodboard changes', 'ok', 'None; every change is in the database.');
   } catch { add('unsaved', 'Unsaved moodboard changes', 'info', 'Could not be read.'); }
   try {
-    const r = await fetch('/sounds/battle-loop.flac', { method: 'HEAD' });
-    add('sounds', 'Timer and alarm sounds', r.ok ? 'ok' : 'fail', r.ok ? 'The sound files are in place.' : 'The sound files are missing; reinstalling SYNCHRONIA puts them back.');
+    const names = ['battle-loop.flac', 'warning.flac', 'focus-loop.opus'];
+    const gone = (await Promise.all(names.map(async (n) => ((await fetch(`/sounds/${n}`, { method: 'HEAD' })).ok ? null : n)))).filter(Boolean);
+    add('sounds', 'Timer and alarm sounds', gone.length ? 'fail' : 'ok', gone.length ? `Missing: ${gone.join(', ')}. Reinstalling SYNCHRONIA puts them back.` : 'The alarm, warning and countdown music files are in place.');
   } catch { add('sounds', 'Timer and alarm sounds', 'fail', 'The sound files could not be reached.'); }
   try {
     const AC = window.AudioContext; const a = new AC(); const st = a.state; void a.close();

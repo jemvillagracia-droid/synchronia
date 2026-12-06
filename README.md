@@ -223,7 +223,7 @@ web/                    React 18 + TypeScript + Vite
   src/styles/           Design tokens and application styles
   src/components/       Shell (sidebar, top bar, context panel), Gestalt Insight (quick capture), screen Capture, search palette, record drawer
   src/pages/            Central Nexus, module pages, professional profile, Credentials Tracker, timer, settings
-scripts/alarm/          The alarm music's score; renders web/public/sounds/*.flac
+scripts/alarm/          The timer's original music (march, calls, "Standby"); renders web/public/sounds/
 scripts/e2e/            End-to-end suites that drive the real desktop app
 ```
 

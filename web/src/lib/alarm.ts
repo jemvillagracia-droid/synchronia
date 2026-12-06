@@ -1,7 +1,7 @@
-// Plays the System Timer's alarm sounds: the original battle march "Operation Sortie" (scripts/alarm/score.ts,
-// rendered to lossless files so it loops sample-exactly), a short warning call and a "systems restored" cue.
+// Plays the System Timer's sounds, all original (scripts/alarm/score.ts): the battle march "Operation Sortie" for
+// time-up, a short warning call, a "systems restored" cue, and "Standby", the calmer music under a running countdown.
 const BASE = `${import.meta.env.BASE_URL}sounds/`;
-const FILES = { loop: 'battle-loop.flac', warning: 'warning.flac', restored: 'restored.flac', engage: 'engage.flac' } as const;
+const FILES = { loop: 'battle-loop.flac', warning: 'warning.flac', restored: 'restored.flac', engage: 'engage.flac', music: 'focus-loop.opus' } as const;
 type Cue = keyof typeof FILES;
 
 let ctx: AudioContext | null = null;
@@ -79,40 +79,45 @@ export async function playCue(cue: 'warning' | 'restored' | 'engage', volume = 7
   } catch { return false; }
 }
 
-// ── Music while the timer runs: the same march, quieter, on its own channel (so the end alarm and the warning calls
-// still sound over it), looping for as long as the countdown lasts. Turned on and off at any moment.
-let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+// ── Music while the timer runs: "Standby", on its own channel so the warning calls and the time-up march still sound
+// over it. It is a different, calmer piece than the march on purpose, so time-up stands out. Pausing keeps the place
+// in the music and starting again carries on from there; a new countdown starts it from the beginning.
+let music: { src: AudioBufferSourceNode; gain: GainNode; startedAt: number; from: number; length: number } | null = null;
 let musicWanted = false;
+let musicPlace = 0; // seconds into the piece where it was left off
 const musicListeners = new Set<(on: boolean) => void>();
 const musicEmit = () => musicListeners.forEach((f) => f(!!music));
 export const onMusicChange = (f: (on: boolean) => void) => { musicListeners.add(f); return () => { musicListeners.delete(f); }; };
 export const musicPlaying = () => !!music;
+/** The music's level: the piece is mixed well below the march already, so it follows the volume setting directly. */
+const musicGain = (volume: number) => gainOf(volume);
 
-/** Starts the music (fading in). Resolves false if this computer cannot play sound right now. */
+/** Starts the music (fading in), from where it was left off. Resolves false if this computer cannot play sound now. */
 export async function playMusic(volume = 70) {
   musicWanted = true;
   if (music) { setMusicVolume(volume); return true; }
   try {
-    const a = await running(); if (!a) return false; const buf = await load('loop');
+    const a = await running(); if (!a) return false; const buf = await load('music');
     if (!musicWanted || music) return !!music; // turned off (or started) while loading
     const src = a.createBufferSource(); src.buffer = buf; src.loop = true; src.loopStart = 0; src.loopEnd = buf.duration;
-    const gain = a.createGain(); const t = a.currentTime;
-    gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(gainOf(volume) * 0.6, t + 1.2);
-    src.connect(gain); gain.connect(a.destination); src.start(t);
-    music = { src, gain }; musicEmit();
+    const gain = a.createGain(); const t = a.currentTime; const from = musicPlace % buf.duration;
+    gain.gain.setValueAtTime(0.0001, t); gain.gain.exponentialRampToValueAtTime(musicGain(volume), t + 1.5);
+    src.connect(gain); gain.connect(a.destination); src.start(t, from);
+    music = { src, gain, startedAt: t, from, length: buf.duration }; musicEmit();
     return true;
   } catch { return false; }
 }
 export function setMusicVolume(volume: number) {
   if (!music || !ctx) return; const t = ctx.currentTime;
-  music.gain.gain.cancelScheduledValues(t); music.gain.gain.setTargetAtTime(gainOf(volume) * 0.6, t, 0.1);
+  music.gain.gain.cancelScheduledValues(t); music.gain.gain.setTargetAtTime(musicGain(volume), t, 0.15);
 }
-/** Fades the music out. */
-export function stopMusic(fade = 0.8) {
+/** Fades the music out. `keepPlace` remembers where it was (pause, Music off); otherwise the next start is from the top. */
+export function stopMusic(fade = 0.8, keepPlace = false) {
   musicWanted = false;
-  if (!music || !ctx) return;
-  const { src, gain } = music; music = null;
+  if (!music || !ctx) { if (!keepPlace) musicPlace = 0; return; }
+  const { src, gain, startedAt, from, length } = music; music = null;
   const t = ctx.currentTime; const f = Math.max(0.02, fade);
+  musicPlace = keepPlace ? (from + (t - startedAt)) % length : 0;
   gain.gain.cancelScheduledValues(t); gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), t); gain.gain.exponentialRampToValueAtTime(0.0001, t + f);
   try { src.stop(t + f + 0.02); } catch { /* already stopped */ }
   musicEmit();

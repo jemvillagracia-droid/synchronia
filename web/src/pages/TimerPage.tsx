@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../components/Icon';
-import { formatTime, powerMode, remaining, timer, useTimer } from '../lib/timer';
+import { formatTime, notificationPrefs, powerMode, remaining, timer, useTimer } from '../lib/timer';
+import { musicPlaying, onMusicChange } from '../lib/alarm';
 
 /** Pilot-sync style monitor: three traces that run while the timer runs, go erratic in the final minute, flatline when down. */
 function SyncWave({ state }: { state: 'idle' | 'running' | 'critical' | 'down' | 'paused' }) {
@@ -96,6 +97,10 @@ export function TimerPage() {
   const stage = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
   const [custom, setCustom] = useState('');
+  // Whether music can play at all (timer sound and Settings › Notifications › Sounds), and whether it is playing now.
+  const prefsSound = notificationPrefs().sound; const soundOk = !s.muted && prefsSound;
+  const [playingMusic, setPlayingMusic] = useState(musicPlaying());
+  useEffect(() => onMusicChange(setPlayingMusic), []);
   const [soundProblem, setSoundProblem] = useState(false);
   useEffect(() => { const f = () => setFull(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
   // Keys: Space start/pause, M music, F full screen, R reset; Escape always leaves full screen (the window does not on its own).
@@ -156,7 +161,10 @@ export function TimerPage() {
           <span className="tmr-sep" />
           <input className="input select-sm" style={{ width: 'min(260px, 60vw)' }} value={s.label} maxLength={120} onChange={(e) => timer.setLabel(e.target.value)} placeholder="What is this time for?" aria-label="Timer label" />
           <button className="btn btn-sm" onClick={() => timer.toggleMute()} aria-pressed={s.muted}>{s.muted ? 'Sound off' : 'Sound on'}</button>
-          <button className={`btn btn-sm ${s.music && !s.muted ? 'on' : ''}`} onClick={() => timer.toggleMusic()} aria-pressed={s.music} disabled={s.muted} title={s.muted ? 'Sound is off' : 'The march plays while the timer runs (M)'}><Icon name={s.music ? 'play' : 'close'} />{s.music ? 'Music on' : 'Music off'}</button>
+          <button className={`btn btn-sm tmr-music ${s.music && soundOk ? 'on' : ''} ${playingMusic ? 'playing' : ''}`} onClick={() => timer.toggleMusic()} aria-pressed={s.music} disabled={!soundOk}
+            title={s.muted ? 'Sound is off for the timer' : !prefsSound ? 'Sounds are off in Settings › Notifications' : 'The countdown music plays while the timer runs (M)'}>
+            <Icon name="music" />{s.music ? 'Music on' : 'Music off'}{playingMusic && <span className="tmr-eq" aria-hidden><i /><i /><i /></span>}
+          </button>
           <button className="btn btn-sm" onClick={async () => { if (!(await timer.testSound())) setSoundProblem(true); else setSoundProblem(false); }}>Test sound</button>
           <button className="btn btn-sm" onClick={toggleFull}><Icon name={full ? 'collapse' : 'expand'} />{full ? 'Exit full screen' : 'Full screen'}</button>
         </div>

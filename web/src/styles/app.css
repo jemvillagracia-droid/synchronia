@@ -2533,3 +2533,10 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .modal.gi .modal-body { flex: 1 1 auto; }
 /* System Check on light themes: darker lamp colours so CHECK / PROBLEM / OK stay readable on white. */
 :is(html[data-tone='light']) .syscheck { --sc-ok: #13804f; --sc-warn: #9a5b00; --sc-fail: #c4283a; --sc-info: #6d28d9; }
+
+/* Timer music button: three small bars move while the music is actually playing. */
+.tmr-music .tmr-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; margin-left: 6px; }
+.tmr-music .tmr-eq i { width: 2px; height: 100%; background: currentColor; transform-origin: bottom; animation: tmr-eq 0.9s ease-in-out infinite; }
+.tmr-music .tmr-eq i:nth-child(2) { animation-delay: -0.3s; } .tmr-music .tmr-eq i:nth-child(3) { animation-delay: -0.6s; }
+@keyframes tmr-eq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) { .tmr-music .tmr-eq i { animation: none; transform: scaleY(0.7); } }
