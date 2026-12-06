@@ -4,7 +4,7 @@
   const got = await window.snip.image();
   if (!got) { window.snip.done(null); return; }
   shot.src = got.src;
-  if (got.whole === 'window') hint.firstChild.textContent = 'Drag to choose an area of the SYNCHRONIA window to copy · ';
+  if (got.whole === 'window') hint.innerHTML = 'Drag to choose an area of the SYNCHRONIA window to copy · <b>Enter</b> whole window · <b>Esc</b> cancel';
   let a = null; let r = null;
   const k = () => shot.naturalWidth / innerWidth || 1;
   const draw = () => {

@@ -7,6 +7,7 @@ import { api, ApiError, dataChanged } from '../lib/api';
 import { localToday } from '../lib/format';
 import { useApp } from './AppContext';
 import { AutoText } from './AutoText';
+import { useDirty, confirmDiscard } from '../lib/dirty';
 
 const KINDS = [
   { id: 'task', label: 'Task' },
@@ -17,6 +18,15 @@ const KINDS = [
   { id: 'moodboard', label: 'Moodboard' },
 ] as const;
 type Kind = (typeof KINDS)[number]['id'];
+
+const PLACEHOLDER: Record<Kind, string> = {
+  task: 'e.g. Submit revised syllabus for EDUC 101',
+  activity: 'e.g. Attended the department meeting on OBE',
+  idea: 'e.g. Study on blended learning readiness',
+  research_note: 'e.g. Survey items 4–7 need rewording after the pilot',
+  accomplishment: 'e.g. Completed OBE syllabus workshop',
+  moodboard: 'e.g. Use a timeline for the chapter 2 review',
+};
 
 const TASK_MODULES = ['general', 'teaching', 'research', 'extension', 'development', 'portfolio', 'cv'];
 const ACTIVITY_MODULES = ['general', 'teaching', 'research', 'extension', 'development', 'portfolio'];
@@ -51,6 +61,11 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   const [formError, setFormError] = useState('');
 
   const isTask = kind === 'task';
+  // Typed text is never lost by Escape, the scrim or the Close button: closing asks first.
+  const dirty = !!(title.trim() || body.trim());
+  useDirty('gestalt-insight', dirty);
+  const close = () => { if (dirty && !confirmDiscard()) return; onClose(); };
+  const again = () => requestAnimationFrame(() => document.querySelector<HTMLElement>('.gi [data-autofocus]')?.focus());
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -60,19 +75,21 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
       if (kind === 'moodboard') {
         if (!title.trim() && !body.trim()) { setErrors({ title: 'Write the idea' }); return; }
         const b = await api.get<{ board: { id: number; title: string }; items: { x: number; y: number; h: number }[] }>(`/moodboards/for?type=${ctx.type}${ctx.id ? `&id=${ctx.id}` : ''}`);
-        const n = b.items.length;
-        await api.post(`/moodboards/${b.board.id}/items`, { kind: 'note', text: [title.trim(), body.trim()].filter(Boolean).join('\n\n'), x: (n % 5) * 270, y: Math.floor(n / 5) * 200, w: 240, h: 170, color: 'violet' });
+        // A new row under everything already on the board, so the card never lands on top of another one.
+        const left = b.items.length ? Math.min(...b.items.map((i) => i.x)) : 0;
+        const bottom = b.items.length ? Math.max(...b.items.map((i) => i.y + (i.h || 0))) + 40 : 0;
+        await api.post(`/moodboards/${b.board.id}/items`, { kind: 'note', text: [title.trim(), body.trim()].filter(Boolean).join('\n\n'), x: left, y: bottom, w: 240, h: 170, color: 'violet' });
         dataChanged();
         toast(`Pinned to the moodboard “${b.board.title}”`, 'ok', [{ label: 'Open', run: () => navigate(`/moodboard/${b.board.id}`) }]);
-        if (keepOpen) { setTitle(''); setBody(''); } else onClose();
+        if (keepOpen) { setTitle(''); setBody(''); again(); } else onClose();
         return;
       }
       await api.post('/capture', isTask
         ? { kind, title, body, due_date: due || null, priority, module, is_deadline: isDeadline }
         : { kind, title, body, event_date: eventDate || null, module: module === 'cv' ? 'general' : module });
       dataChanged();
-      toast(`${KINDS.find((k) => k.id === kind)!.label} captured`, 'ok');
-      if (keepOpen) { setTitle(''); setBody(''); setDue(''); setIsDeadline(false); }
+      toast(`${KINDS.find((k) => k.id === kind)!.label} saved`, 'ok');
+      if (keepOpen) { setTitle(''); setBody(''); setDue(''); setIsDeadline(false); again(); }
       else onClose();
     } catch (err) {
       if (err instanceof ApiError) { setErrors(err.details || {}); if (!err.details) setFormError(err.message); }
@@ -81,12 +98,12 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Overlay onClose={onClose} label="Gestalt Insight">
-      <form className="modal" onSubmit={submit}>
+    <Overlay onClose={close} label="Gestalt Insight">
+      <form className="modal gi" onSubmit={submit}>
         <div className="modal-head">
           <Icon name="bolt" size={18} />
           <h2>Gestalt Insight</h2>
-          <button type="button" className="icon-btn sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+          <button type="button" className="icon-btn sm" onClick={close} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="modal-body">
           <div className="seg" role="group" aria-label="What kind of insight?">
@@ -98,7 +115,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
           {formError && <div className="alert">{formError}</div>}
           <Field label="Title" required error={errors.title}>
             <AutoText data-autofocus value={title} maxLength={500} onChange={setTitle}
-              placeholder={isTask ? 'e.g. Submit revised syllabus for EDUC 101' : kind === 'idea' ? 'e.g. Study on blended learning readiness' : kind === 'accomplishment' ? 'e.g. Completed OBE syllabus workshop' : 'What happened?'} />
+              placeholder={PLACEHOLDER[kind]} />
           </Field>
           <Field label={isTask ? 'Notes' : 'Details'} error={errors.notes || errors.body}>
             <textarea className="textarea" value={body} onChange={(e) => setBody(e.target.value)} rows={3} />

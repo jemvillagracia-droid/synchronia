@@ -52,18 +52,22 @@ function choose(shot) {
 export async function capture(win) {
   if (busy) return { ok: false, reason: 'busy' };
   busy = true;
+  // Give focus back only to the app that had it: from the Capture button that is SYNCHRONIA; from the shortcut
+  // pressed in Word or a browser it is that app, where the picture is about to be pasted.
+  const hadFocus = !!win && !win.isDestroyed() && win.isFocused();
+  const back = () => { if (hadFocus && !win.isDestroyed()) win.focus(); };
   try {
     const shot = await shoot(win);
     if (!shot) return { ok: false, reason: 'unavailable' };
     const area = await choose(shot);
-    if (!area) return { ok: false, reason: 'cancelled' };
+    if (!area) { back(); return { ok: false, reason: 'cancelled' }; }
     const size = shot.image.getSize(); const k = size.width / shot.bounds.width;
     const rect = { x: Math.round(area.x * k), y: Math.round(area.y * k), width: Math.round(area.w * k), height: Math.round(area.h * k) };
     rect.width = Math.max(1, Math.min(rect.width, size.width - rect.x)); rect.height = Math.max(1, Math.min(rect.height, size.height - rect.y));
     const cut = shot.image.crop(rect);
     // A PNG on the clipboard: pictures paste at full quality in SYNCHRONIA and in other apps.
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([cut.toPNG()], { type: 'image/png' }) })]);
-    if (win && !win.isDestroyed()) win.focus();
+    back();
     return { ok: true, width: rect.width, height: rect.height, whole: shot.whole };
   } finally { busy = false; }
 }
