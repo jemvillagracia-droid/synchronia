@@ -242,6 +242,7 @@ function UnitFigure({ sync, onOpen }: { sync: Command['sync']; onOpen: (k: DockK
           <g key={gi} className={`um-part ${kind} ${lvlOf(a.value)}`} role="button" tabIndex={kind === 'mech' || k === 'armR' ? 0 : -1} aria-label={label(a)}
             onClick={() => onOpen(PART_DOCK[k])} onKeyDown={press(() => onOpen(PART_DOCK[k]))}>
             {ds.map((d, i) => <path key={i} d={d} />)}
+            {ds.map((d, i) => <path key={`h${i}`} d={d} className="um-hit" />)}
           </g>
         );
       })}
