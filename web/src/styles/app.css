@@ -2627,7 +2627,7 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .um-lead { fill: none; stroke: var(--um-c); stroke-width: 1; opacity: .7; }
 .um-node { fill: var(--um-c); }
 .um-call-code { fill: var(--um-c); font-family: var(--font-cond); font-weight: 700; font-size: 14px; }
-.um-call-lab { fill: var(--nx-ink); font-family: var(--font-cond); font-size: 12px; letter-spacing: .08em; }
+.um-call-lab { fill: var(--nx-ink); font-family: var(--font-cond); font-size: 12px; letter-spacing: .06em; }
 .um-call-val { fill: var(--um-c); font-family: 'DSEG7', var(--font-mono); font-style: italic; font-size: 13px; }
 .um-ratio { display: grid; grid-template-columns: auto auto 1fr; grid-template-areas: 'cap cap cap' 'num pct state'; align-items: end; column-gap: 8px;
   background: none; border: 0; border-bottom: 1px solid var(--nx-line); padding: 0 0 6px; text-align: left; cursor: pointer; color: inherit; --um-c: var(--um-off); }
@@ -2664,7 +2664,7 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .um-psy-box { flex: 1; min-height: 0; position: relative; }
 .um-psy-box svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .um-psy-link text { fill: var(--nx-hi-2); font-family: var(--font-cond); font-weight: 700; font-size: 12px; letter-spacing: .06em; }
-.um-psy-link text.v { fill: var(--um-c); font-family: var(--font-mono); font-weight: 400; text-anchor: end; font-size: 9px; }
+.um-psy-link text.v { fill: var(--um-c); font-family: var(--font-mono); font-weight: 400; text-anchor: start; font-size: 10px; letter-spacing: 0; }
 .um-psy-link path { fill: none; stroke: var(--um-c); stroke-width: 1.3; }
 .um-psy-link.off path { stroke: var(--nx-dim); opacity: .6; }
 .um-psy-tangle { fill: none; stroke: var(--nx-hi-2); stroke-width: 1; opacity: .85; filter: drop-shadow(0 0 2px color-mix(in srgb, var(--accent-2) 70%, transparent)); }
@@ -2787,6 +2787,7 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 }
 .um-id-foot { grid-template-columns: minmax(40px, 1fr) auto auto; }
 :is(html[data-tone='light']) .um-tox .work-bar { background: var(--bg-2); border-color: var(--line-2); }
+:is(html[data-tone='light']) .um-tox .work-bar span:not(.on) { background: color-mix(in srgb, var(--nx-hi) 12%, var(--nx-base)); }
 :is(html[data-tone='light']) .um-scan-c { stop-opacity: .35; }
 /* operation readout over the hazard stripes */
 .unit-strip .um-op { display: flex; align-items: center; justify-content: center; gap: 10px; opacity: 1; min-width: 300px; overflow: hidden; padding: 3px 10px !important; }

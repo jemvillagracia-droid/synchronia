@@ -108,6 +108,36 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('The monitor follows the theme colours', c1 !== c2, `${c1} → ${c2}`);
   await w.evaluate(() => document.documentElement.removeAttribute('data-theme'));
 
+  // Labels: every callout's name stays clear of its rate, every text sits inside its box, and the same rate is shown
+  // everywhere it appears (figure callouts, psychographic links, status strip, ratio), in light and MAGI themes too.
+  for (const th of [null, 'light', 'magi', 'magi-eva02']) {
+    await w.evaluate((th) => { if (th) document.documentElement.setAttribute('data-theme', th); else document.documentElement.removeAttribute('data-theme'); document.documentElement.dataset.tone = th === 'light' ? 'light' : ''; }, th); await w.waitForTimeout(500);
+    const L = await w.evaluate(() => {
+      const bad = [];
+      for (const g of document.querySelectorAll('.um-call')) {
+        const box = g.querySelector('rect').getBoundingClientRect(); const [code, lab, val] = [...g.querySelectorAll('text')].map((t) => t.getBoundingClientRect());
+        if (lab.right > val.left - 3) bad.push(`${g.getAttribute('aria-label')}: name runs into the rate`);
+        if (code.right > lab.left) bad.push(`${g.getAttribute('aria-label')}: code runs into the name`);
+        for (const t of [code, lab, val]) if (t.left < box.left - 0.5 || t.right > box.right + 0.5) bad.push(`${g.getAttribute('aria-label')}: text outside its box`);
+      }
+      for (const g of document.querySelectorAll('.um-psy-link')) { const [n, v] = [...g.querySelectorAll('text')].map((t) => t.getBoundingClientRect()); if (v.width && n.right > v.left - 2) bad.push(`psychographic ${g.textContent}: value overlaps its name`); }
+      const pick = (sel) => Object.fromEntries([...document.querySelectorAll(sel)].map((g) => { const ts = [...g.querySelectorAll('text')].map((t) => t.textContent); const m = ts.join(' ').match(/A\d/); const v = ts.map((t) => t.match(/^(\d+)%$/)).find(Boolean); return [m && m[0], v ? +v[1] : null]; }).sort());
+      return { bad, calls: pick('.um-call'), psy: pick('.um-psy-link'), strip: (document.querySelector('.unit-strip')?.textContent.match(/SYNC\s*([\d.]+)%/) || [])[1] };
+    });
+    ok(`${th || 'violet'}: every label fits its box, none runs into its rate`, !L.bad.length, L.bad.join(' | '));
+    const same = Object.keys(L.calls).every((k) => L.calls[k] === (L.psy[k] ?? null));
+    ok(`${th || 'violet'}: the callouts and psychographic links show the same rates`, same && Object.keys(L.calls).length === 5, JSON.stringify(L));
+  }
+  await w.evaluate(() => { document.documentElement.removeAttribute('data-theme'); delete document.documentElement.dataset.tone; });
+  const api2 = (await w.evaluate(async () => (await (await fetch('/api/nexus', { headers: { 'X-Synchronia': '1' } })).json()).command?.sync).catch(() => null));
+  if (api2) {
+    const shown = await w.evaluate(() => Object.fromEntries([...document.querySelectorAll('.um-call')].map((g) => [g.textContent.match(/A\d/)[0], (g.textContent.match(/(\d+)%/) || [])[1] ?? null]).sort()));
+    const want = Object.fromEntries(api2.areas.map((a) => [a.link, a.value == null ? null : String(Math.round(a.value)).padStart(3, '0')]).sort());
+    ok('Callout rates match the sync data', JSON.stringify(shown) === JSON.stringify(want), `${JSON.stringify(shown)} vs ${JSON.stringify(want)}`);
+    const strip = await w.evaluate(() => (document.querySelector('.unit-strip')?.textContent.match(/SYNC\s*([\d.]+)%/) || [])[1]);
+    ok('Status strip SYNC matches the overall ratio', Math.round(+strip) === Math.round(api2.overall ?? 0), `${strip} vs ${api2.overall}`);
+  }
+
   ok('No page errors', errors.length === 0, errors.join(' | '));
   console.log('pictures:', S);
   await app.close();

@@ -208,7 +208,14 @@ const PART_AREA: Record<string, string> = { head: 'research', core: 'professiona
 const PART_DOCK: Record<string, DockKey> = { head: 'link-research', core: 'link-professional', armL: 'link-teaching', armR: 'link-extension', legs: 'link-cpd' };
 const NODE: Record<string, [number, number]> = { head: [138, 57], core: [150, 140], armL: [88, 222], armR: [206, 230], legs: [131, 348] };
 // Callout boxes: the machine's areas on the left, the pilot's on the right
-const CALL: Record<string, [number, number]> = { head: [-142, 64], armL: [-142, 300], legs: [-142, 470], core: [264, 160], armR: [264, 380] };
+const CALL: Record<string, [number, number]> = { head: [-142, 64], armL: [-142, 300], legs: [-142, 470], core: [252, 160], armR: [252, 380] };
+const CW = 184; // callout width: code, the full area name and its rate, with room between them
+/** A callout label that never runs into the rate: squeezed (never cut) if a font renders it wider than its slot. */
+function FitText({ x, y, max, className, children }: { x: number; y: number; max: number; className: string; children: string }) {
+  const ref = useRef<SVGTextElement>(null); const [len, setLen] = useState<number | undefined>();
+  useEffect(() => { const el = ref.current; if (!el) return; el.removeAttribute('textLength'); const w = el.getComputedTextLength(); setLen(w > max ? max : undefined); }, [children, max]);
+  return <text ref={ref} x={x} y={y} className={className} textLength={len} lengthAdjust={len ? 'spacingAndGlyphs' : undefined}>{children}</text>;
+}
 const K = 1.3; // the figure is drawn at 1.3× inside the frame
 const at = ([x, y]: [number, number]): [number, number] => [150 + (x - 150) * K, 12 + y * K];
 
@@ -255,15 +262,15 @@ function UnitFigure({ sync, onOpen }: { sync: Command['sync']; onOpen: (k: DockK
       </g>
       {Object.keys(CALL).map((k) => {
         const a = area(k); const [nx, ny] = at(NODE[k]); const [bx, by] = CALL[k]; const right = bx > 150;
-        const ex = right ? bx : bx + 168; const ey = by + 14;
+        const ex = right ? bx : bx + CW; const ey = by + 14;
         return (
           <g key={`c-${k}`} className={`um-call ${lvlOf(a.value)}`} role="button" tabIndex={0} aria-label={label(a)} onClick={() => onOpen(PART_DOCK[k])} onKeyDown={press(() => onOpen(PART_DOCK[k]))}>
             <path d={`M${ex},${ey} L${right ? ex - 24 : ex + 24},${ey} L${nx},${ny}`} className="um-lead" />
             <circle cx={nx} cy={ny} r="4" className="um-node" filter="url(#um-glow)" />
-            <rect x={bx} y={by} width="168" height="28" />
+            <rect x={bx} y={by} width={CW} height="28" />
             <text x={bx + 7} y={by + 19} className="um-call-code">{a.link}</text>
-            <text x={bx + 32} y={by + 19} className="um-call-lab">{a.label.toUpperCase()}</text>
-            <text x={bx + 162} y={by + 19} className="um-call-val" textAnchor="end">{a.value == null ? '---' : `${pad3(a.value)}%`}</text>
+            <FitText x={bx + 32} y={by + 19} max={CW - 32 - 58} className="um-call-lab">{a.label.toUpperCase()}</FitText>
+            <text x={bx + CW - 6} y={by + 19} className="um-call-val" textAnchor="end">{a.value == null ? '---' : `${pad3(a.value)}%`}</text>
           </g>
         );
       })}
@@ -391,7 +398,7 @@ function Psycho({ c }: { c: Command }) {
           return (
             <g key={a.key} className={`um-psy-link ${lvlOf(a.value)}`}>
               <text x="2" y={y + 4}>LINK {a.link}</text>
-              <text x={X0 - 4} y={y - 5} className="v">{a.value == null ? '' : `${a.value}%`}</text>
+              <text x={X0 + 4} y={y - 5} className="v">{a.value == null ? '' : `${a.value}%`}</text>
               <path d={`M${X0},${y} L${CX - 70 + i * 8},${y} Q${CX - 6},${y + 10} ${CX},${CY}`} />
             </g>
           );
