@@ -15,7 +15,7 @@ const todo = (x: number, y: number, title: string, items: string[], color: strin
 const table = (x: number, y: number, title: string, rows: string[][], w = 520, colW?: number[]): TCard => {
   const cells: Record<string, string> = {}; rows.forEach((r, i) => r.forEach((v, j) => { if (v) cells[`${i}:${j}`] = v; }));
   const nc = Math.max(...rows.map((r) => r.length));
-  return { kind: 'table', x, y, w, h: Math.min(900, 60 + rows.length * 30), text: title, data: { nr: rows.length, nc, cells, head: true, ...(colW ? { cw: Object.fromEntries(colW.map((v, i) => [i, v])) } : null) } };
+  return { kind: 'table', x, y, w, h: Math.min(900, 78 + rows.length * 30), text: title, data: { nr: rows.length, nc, cells, head: true, ...(colW ? { cw: Object.fromEntries(colW.map((v, i) => [i, v])) } : null) } };
 };
 const col = (x: number, y: number, title: string, ref: string, color: string | null = null, w = 280, h = 320): TCard => ({ kind: 'column', x, y, w, h, color, text: title, ref });
 const inCol = (parent: string, i: number, t: string, color = 'yellow', h = 90): TCard => ({ kind: 'note', x: 0, y: i * 10, w: 260, h, color, text: t, parent_ref: parent });
@@ -40,7 +40,7 @@ const swatch = (x: number, y: number, c: string, t: string): TCard => ({ kind: '
 
 const WEEKS = (n: number, from = 1) => Array.from({ length: n }, (_, i) => [`Week ${i + from}`, '', '', '']);
 
-export const TEMPLATES: Template[] = [
+const RAW: Template[] = [
   // ── Research
   { id: 'thesis-chapter', title: 'Thesis chapter plan', group: 'Research', desc: 'Sections of a chapter, key sources, questions for the adviser and a to-do list.', cards: [
     head(0, 0, 'Chapter · Title', 700, 'violet'),
@@ -241,6 +241,31 @@ export const TEMPLATES: Template[] = [
     divider(0, 420, 'Reflection', 760), note(0, 480, 'What I learned this year', 'violet', 360, 150), quote(400, 480, ''),
   ] },
 ];
+
+/** Cards drawn in a sketch can end up covering each other once their real size is known (a table grows with its
+ *  rows). Push any top-level card that covers one above it down below that card, keeping a small gap. Lines,
+ *  stickers, cards inside a column, and anything inside a frame are left where they are. */
+export function tidy(cards: TCard[]): TCard[] {
+  const out = cards.map((c) => ({ ...c }));
+  const frames = out.filter((c) => c.kind === 'frame');
+  const inFrame = (c: TCard) => frames.some((f) => c.x >= f.x && c.y >= f.y && c.x + c.w <= f.x + f.w && c.y + c.h <= f.y + f.h);
+  const free = out.filter((c) => !c.parent_ref && !['line', 'sticker', 'frame'].includes(c.kind) && !inFrame(c)).sort((a, b) => a.y - b.y || a.x - b.x);
+  const GAP = 24;
+  for (let i = 0; i < free.length; i += 1) {
+    let moved = true;
+    while (moved) {
+      moved = false;
+      for (let j = 0; j < i; j += 1) {
+        const a = free[j], b = free[i];
+        const ix = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), iy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+        if (ix > 0 && iy > 0) { b.y = a.y + a.h + GAP; moved = true; }
+      }
+    }
+  }
+  return out;
+}
+
+export const TEMPLATES: Template[] = RAW.map((t) => ({ ...t, cards: tidy(t.cards) }));
 
 /** A small drawing of a template's layout: its cards as boxes, in their colours. */
 export function previewBoxes(t: Template, W = 220, H = 120) {

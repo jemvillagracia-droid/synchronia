@@ -73,7 +73,7 @@ const PT = { letter: [612, 792], folio: [612, 936], a4: [595.3, 841.9], legal: [
   // ── Moodboard via Gestalt Insight, on the research project being worked on
   const p = (await api('POST', '/records/research_projects', { title: 'Blended learning readiness' })).body;
   await go(`/research/projects/${p.id}`); await w.waitForSelector('#stage');
-  await w.locator('.topbar').getByRole('button', { name: 'Gestalt Insight' }).click();
+  await w.locator('.topbar').getByRole('button', { name: 'Gestalt', exact: true }).click();
   await w.waitForSelector('.overlay'); await w.getByRole('dialog', { name: 'Gestalt Insight' }).getByRole('button', { name: 'Moodboard', exact: true }).click();
   await w.locator('.overlay [data-autofocus]').first().fill('Use photovoice with learners'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(900);
   const b = (await api('GET', `/moodboards/for?type=research_projects&id=${p.id}`)).body;

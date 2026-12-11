@@ -18,8 +18,8 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
     for (const it of await clipboard.read()) if (it.types.includes('image/png')) { const b = await it.getType('image/png'); return nativeImage.createFromBuffer(Buffer.from(await b.arrayBuffer())).getSize(); }
     return null;
   });
-  ok('The top bar has Gestalt Insight and Capture', await bar.getByRole('button', { name: 'Gestalt Insight' }).count() === 1 && await bar.getByRole('button', { name: 'Capture', exact: true }).count() === 1);
-  await bar.getByRole('button', { name: 'Gestalt Insight' }).click();
+  ok('The top bar has Gestalt and Capture', await bar.getByRole('button', { name: 'Gestalt', exact: true }).count() === 1 && await bar.getByRole('button', { name: 'Capture', exact: true }).count() === 1);
+  await bar.getByRole('button', { name: 'Gestalt', exact: true }).click();
   ok('Gestalt Insight opens the insight dialog', await w.getByRole('dialog', { name: 'Gestalt Insight' }).count() === 1);
   await w.keyboard.press('Escape'); await w.waitForTimeout(300);
 

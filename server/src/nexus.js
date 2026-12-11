@@ -375,17 +375,22 @@ function commandDisplay(db, userId, t) {
   // MAGI subsystems
   const pAttention = (() => {
     let total = 0, attention = 0;
-    for (const g of PORTFOLIO_GROUPS) for (const key of g.resources) {
+    const groups = [];
+    for (const g of PORTFOLIO_GROUPS) {
+      const gs = { label: g.label, total: 0, ok: 0 };
+      groups.push(gs);
+      for (const key of g.resources) {
       const r = RESOURCES[key];
       // One query per record type for the records that have live evidence (not one per record).
       const evidenced = new Set(db.prepare(`SELECT DISTINCT e.entity_id id FROM evidence_links e JOIN external_file_references f ON f.id = e.file_ref_id AND f.deleted_at IS NULL
           WHERE e.entity_type = ? AND e.user_id = ?`).all(key, userId).map((x) => Number(x.id)));
       for (const row of db.prepare(`SELECT * FROM ${r.table} WHERE user_id = ? AND deleted_at IS NULL`).all(userId)) {
-        total += 1;
-        if (!evidenced.has(row.id) || missingRecommended(r, row).length) attention += 1;
+        total += 1; gs.total += 1;
+        if (!evidenced.has(row.id) || missingRecommended(r, row).length) attention += 1; else gs.ok += 1;
+      }
       }
     }
-    return { total, attention };
+    return { total, attention, groups };
   })();
   const cvs = db.prepare("SELECT status, COUNT(*) n FROM cv_profiles WHERE user_id = ? AND deleted_at IS NULL GROUP BY status").all(userId);
   const cvCount = Object.fromEntries(cvs.map((c) => [c.status, c.n]));
@@ -393,23 +398,96 @@ function commandDisplay(db, userId, t) {
   for (const c of db.prepare("SELECT id FROM cv_profiles WHERE user_id = ? AND status = 'draft' AND deleted_at IS NULL").all(userId)) cvPending += pendingCount(db, userId, c.id);
   const active = db.prepare("SELECT DISTINCT course_id FROM teaching_assignments WHERE user_id = ? AND deleted_at IS NULL AND status = 'active'").all(userId).map((r) => r.course_id);
   const approved = active.filter((cid) => db.prepare("SELECT COUNT(*) n FROM syllabi WHERE user_id = ? AND course_id = ? AND deleted_at IS NULL AND status = 'approved'").get(userId, cid).n).length;
+  // Research: live projects (not completed or discontinued) not touched in 60 days count as stalled.
+  const rp = db.prepare("SELECT status, updated_at FROM research_projects WHERE user_id = ? AND deleted_at IS NULL").all(userId);
+  const pubs = db.prepare("SELECT COUNT(*) n, SUM(status = 'published') p FROM publications WHERE user_id = ? AND deleted_at IS NULL").get(userId);
+  const live = rp.filter((r) => !['completed', 'discontinued'].includes(r.status));
+  const stalled = live.filter((r) => String(r.updated_at || '').slice(0, 10) < addDays(t, -60)).length;
+  const done = rp.filter((r) => r.status === 'completed').length;
+  const professionalAttention = pAttention.attention + cvPending;
   const magi = [
-    { key: 'portfolio', name: 'BALTHASAR · 2', system: 'Professional Portfolio',
-      status: pAttention.total === 0 ? 'no_data' : pAttention.attention ? 'review' : 'ready',
-      detail: pAttention.total === 0 ? 'No records yet' : pAttention.attention ? `${pAttention.attention} of ${pAttention.total} records need evidence or details` : (pAttention.total === 1 ? 'The record is evidenced and complete' : `All ${pAttention.total} records evidenced and complete`) },
-    { key: 'cv', name: 'CASPER · 3', system: 'Curriculum Vitae Studio',
-      status: !(cvCount.draft || cvCount.finalized) ? 'no_data' : cvPending ? 'review' : cvCount.finalized ? 'ready' : 'review',
-      detail: !(cvCount.draft || cvCount.finalized) ? 'No CVs yet' : cvPending ? `${cvPending} new portfolio record(s) to review in drafts`
-        : `${cvCount.finalized || 0} finalized · ${cvCount.draft || 0} draft` },
-    { key: 'workspace', name: 'MELCHIOR · 1', system: 'Academic Workspace',
+    { key: 'research', name: 'MELCHIOR · 1', system: 'Research Development',
+      status: !rp.length && !pubs.n ? 'no_data' : stalled ? 'review' : 'ready',
+      detail: !rp.length && !pubs.n ? 'No projects or publications yet'
+        : stalled ? `${stalled} of ${live.length} active project${live.length === 1 ? '' : 's'} not touched in 60 days`
+          : `${live.length} active · ${done} completed · ${pubs.p || 0} published` },
+    { key: 'professional', name: 'BALTHASAR · 2', system: 'Professional Portfolio and CV',
+      status: pAttention.total === 0 ? 'no_data' : professionalAttention ? 'review' : 'ready',
+      detail: pAttention.total === 0 ? 'No portfolio records yet'
+        : pAttention.attention ? `${pAttention.attention} of ${pAttention.total} records need evidence or details`
+          : cvPending ? `${cvPending} new record${cvPending === 1 ? '' : 's'} to review in CV drafts`
+            : (pAttention.total === 1 ? 'The record is evidenced and complete' : `All ${pAttention.total} records evidenced and complete`) },
+    { key: 'teaching', name: 'CASPER · 3', system: 'Teaching and Instruction',
       status: !active.length ? 'no_data' : approved === active.length ? 'ready' : 'review',
-      detail: !active.length ? 'No active classes' : `${approved} of ${active.length} active course(s) have an approved syllabus` },
+      detail: !active.length ? 'No active classes' : `${approved} of ${active.length} active course${active.length === 1 ? '' : 's'} have an approved syllabus` },
   ];
+
+  // Synchronization ratio per life area (0-100, null when the area has nothing recorded yet)
+  const STAGE = { idea: 10, proposal: 25, approved: 40, data_collection: 55, analysis: 70, writing: 85, completed: 100 };
+  const research = rp.filter((r) => r.status !== 'discontinued');
+  const ext = db.prepare("SELECT status, COUNT(*) n FROM extension_projects WHERE user_id = ? AND deleted_at IS NULL GROUP BY status").all(userId);
+  const extN = Object.fromEntries(ext.map((e) => [e.status, e.n]));
+  const extTotal = ext.reduce((a, e) => a + (e.status === 'cancelled' ? 0 : e.n), 0);
+  const cpdHours = db.prepare(`SELECT COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
+      AND substr(COALESCE(start_date,''),1,4) = ?`).get(userId, t.slice(0, 4)).h;
+  const CPD_TARGET = 40;
+  const pct = (v) => Math.max(0, Math.min(100, Math.round(v)));
+  const areasSync = [
+    { key: 'research', label: 'Research', link: 'A1',
+      value: research.length ? pct(research.reduce((a, r) => a + (STAGE[r.status] || 0), 0) / research.length) : null,
+      basis: research.length ? `Average stage of ${research.length} project${research.length === 1 ? '' : 's'}` : 'No research projects yet' },
+    { key: 'professional', label: 'Professional', link: 'A2',
+      value: pAttention.total ? pct(((pAttention.total - pAttention.attention) / pAttention.total) * 100) : null,
+      basis: pAttention.total ? `${pAttention.total - pAttention.attention} of ${pAttention.total} portfolio records evidenced and complete` : 'No portfolio records yet' },
+    { key: 'teaching', label: 'Teaching', link: 'A3',
+      value: active.length ? pct((approved / active.length) * 100) : null,
+      basis: active.length ? `${approved} of ${active.length} active courses with an approved syllabus` : 'No active classes' },
+    { key: 'extension', label: 'Extension', link: 'A4',
+      value: extTotal ? pct((((extN.ongoing || 0) * 0.6 + (extN.completed || 0)) / extTotal) * 100) : null,
+      basis: extTotal ? `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing of ${extTotal}` : 'No extension activities yet' },
+    { key: 'cpd', label: 'Development', link: 'A5',
+      value: cpdHours ? pct((cpdHours / CPD_TARGET) * 100) : null,
+      basis: cpdHours ? `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} training hours this year` : `No training hours this year (target ${CPD_TARGET})` },
+  ];
+  // Progress so far, per area: what each synchronization ratio is made of
+  const STAGE_LABEL = { idea: 'Idea', proposal: 'Proposal', approved: 'Approved', data_collection: 'Data collection', analysis: 'Analysis', writing: 'Writing', completed: 'Completed' };
+  const byStage = Object.fromEntries(Object.keys(STAGE_LABEL).map((k) => [k, rp.filter((r) => r.status === k).length]));
+  const courseRows = active.length ? db.prepare(`SELECT id, code, title FROM courses WHERE user_id = ? AND deleted_at IS NULL AND id IN (${active.map(() => '?').join(',')})`).all(userId, ...active) : [];
+  const monthsSoFar = Number(t.slice(5, 7));
+  const monthly = db.prepare(`SELECT CAST(substr(start_date,6,2) AS INTEGER) m, COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
+      AND substr(COALESCE(start_date,''),1,4) = ? GROUP BY m`).all(userId, t.slice(0, 4));
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let running = 0;
+  const charts = {
+    research: { title: 'Projects by stage', unit: 'projects', items: [
+      ...Object.entries(STAGE_LABEL).map(([k, label]) => ({ label, value: byStage[k], max: Math.max(1, research.length) })),
+      { label: 'Papers published', value: pubs.p || 0, max: Math.max(1, pubs.n || 0), note: `${pubs.p || 0} of ${pubs.n || 0}` },
+    ] },
+    professional: { title: 'Records evidenced and complete, by portfolio area', unit: 'records', items: pAttention.groups.map((g) => ({ label: g.label, value: g.ok, max: Math.max(1, g.total), note: `${g.ok} of ${g.total}` })) },
+    teaching: { title: 'Active courses with an approved syllabus', unit: 'courses', items: courseRows.map((c) => {
+      const ok = db.prepare("SELECT COUNT(*) n FROM syllabi WHERE user_id = ? AND course_id = ? AND deleted_at IS NULL AND status = 'approved'").get(userId, c.id).n > 0;
+      return { label: [c.code, c.title].filter(Boolean).join(' · '), value: ok ? 1 : 0, max: 1, note: ok ? 'Approved' : 'Not yet' };
+    }) },
+    extension: { title: 'Extension activities by status', unit: 'activities', items: ['planned', 'ongoing', 'completed', 'cancelled'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), value: extN[k] || 0, max: Math.max(1, ext.reduce((a, e) => a + e.n, 0)) })) },
+    cpd: { title: `Training hours this year, month by month (target ${CPD_TARGET})`, unit: 'hours', items: MON.slice(0, monthsSoFar).map((label, i) => {
+      const h = Math.round((monthly.find((m) => m.m === i + 1)?.h || 0) * 10) / 10; running += h;
+      return { label, value: h, max: Math.max(CPD_TARGET / 4, ...monthly.map((m) => m.h)), note: `${h} h · ${Math.round(running * 10) / 10} so far` };
+    }) },
+  };
+  charts.research.summary = `${research.length} project${research.length === 1 ? '' : 's'} · ${done} completed · ${pubs.p || 0} published`;
+  charts.professional.summary = `${pAttention.total - pAttention.attention} of ${pAttention.total} records evidenced and complete`;
+  charts.teaching.summary = `${approved} of ${active.length} active course${active.length === 1 ? '' : 's'} ready`;
+  charts.extension.summary = `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing · ${extN.planned || 0} planned`;
+  charts.cpd.summary = `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} hours so far this year`;
+  for (const a of areasSync) a.chart = charts[a.key];
+  const withData = areasSync.filter((a) => a.value != null);
+  const sync = { overall: withData.length ? pct(withData.reduce((a, x) => a + x.value, 0) / withData.length) : 0, areas: areasSync, cpd_target: CPD_TARGET };
 
   return {
     deadlines: { overdue, due_today: dueToday, due_week: dueWeek, level },
     activity: { days, this_week: sum(23, 30), last_week: sum(16, 23), total_30: sum(0, 30) },
     workload: { areas, limits: LIMITS },
     magi,
+    sync,
   };
 }

@@ -13,7 +13,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const bar = w.locator('.topbar'); const dlg = () => w.getByRole('dialog', { name: 'Gestalt Insight' });
   const title = () => dlg().locator('textarea').first();
 
-  await bar.getByRole('button', { name: 'Gestalt Insight' }).click(); await w.waitForTimeout(300);
+  await bar.getByRole('button', { name: 'Gestalt', exact: true }).click(); await w.waitForTimeout(300);
   ok('Opens with the title ready for typing', await title().evaluate((e) => e === document.activeElement));
   const places = new Set(); const sizes = new Set();
   for (const k of ['Task', 'Activity', 'Idea', 'Research Note', 'Accomplishment', 'Moodboard']) {
@@ -34,12 +34,12 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Close with typed text asks first too', !!asked && await dlg().count() === 1);
   await title().fill('Check the insight pop-up'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(800);
   ok('Ctrl+Enter saves and says so', await dlg().count() === 0 && (await w.locator('.toast').allInnerTexts()).some((t) => t.includes('Task saved')));
-  await bar.getByRole('button', { name: 'Gestalt Insight' }).click(); await w.waitForTimeout(300);
+  await bar.getByRole('button', { name: 'Gestalt', exact: true }).click(); await w.waitForTimeout(300);
   let none = true; w.once('dialog', (d) => { none = false; void d.dismiss(); });
   await w.keyboard.press('Escape'); await w.waitForTimeout(300);
   ok('An empty pop-up closes without asking', none && await dlg().count() === 0);
 
-  await bar.getByRole('button', { name: 'Gestalt Insight' }).click(); await w.waitForTimeout(300);
+  await bar.getByRole('button', { name: 'Gestalt', exact: true }).click(); await w.waitForTimeout(300);
   await dlg().getByRole('button', { name: 'Moodboard', exact: true }).click(); await dlg().getByText('Add another').click();
   for (const t of ['Idea one', 'Idea two', 'Idea three']) { await title().fill(t); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(700); }
   ok('"Add another" clears and returns to the title', await title().evaluate((e) => e === document.activeElement && e.value === ''));

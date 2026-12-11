@@ -2,18 +2,17 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { api, dataChanged, onDataChanged } from '../lib/api';
 import { fmtDate, fmtNum, dueLabel, humanize, relTime } from '../lib/format';
-import type { LayoutItem, Nexus } from '../lib/types';
+import type { Nexus } from '../lib/types';
 import { useApp } from '../components/AppContext';
 import { Icon } from '../components/Icon';
-import { CommandDisplay } from '../components/CommandDisplay';
+import { Overlay } from '../components/Overlay';
+import { SyncGraph } from '../components/CommandDisplay';
+import { useCalendar } from '../components/EvaCalendar';
+import { MagiPanel, SyncAlert, UnitMonitor, type DockItem, type DockKey } from '../components/UnitMonitor';
 
-const SIZE: Record<string, string> = {
-  profile: 'w-8', development: 'w-4', deadlines: 'w-4', teaching: 'w-4', research: 'w-4', extension: 'w-4', pd: 'w-4',
-  recent_records: 'w-6', accomplishments: 'w-6', recent_cvs: 'w-4', captures: 'w-8',
-};
 const CODE: Record<string, string> = {
   profile: 'PRF', development: 'DEV', deadlines: 'DLN', teaching: 'TCH', research: 'RSC', extension: 'EXT', pd: 'CPD',
-  recent_records: 'UPD', accomplishments: 'ACC', recent_cvs: 'CVS', captures: 'CAP',
+  recent_records: 'UPD', accomplishments: 'ACC', recent_cvs: 'CVS', captures: 'CAP', calendar: 'CAL', activity: 'SYN', sync: 'A00', magi: 'MAGI',
 };
 
 const STATUS_COLORS = ['var(--violet)', 'var(--violet-2)', 'var(--orange)', '#c9772a', 'var(--ok)', 'var(--text-3)', 'var(--red)', '#6a59b8'];
@@ -52,44 +51,16 @@ const VER_TAG: Record<string, [string, string]> = {
 };
 
 export function NexusPage() {
-  const { openRecord, openCapture, updatePrefs, toast, prefs } = useApp();
+  const { openRecord, openCapture, toast } = useApp();
   const [data, setData] = useState<Nexus | null>(null);
   const [error, setError] = useState('');
-  const [editing, setEditing] = useState(false);
-  const [layout, setLayout] = useState<LayoutItem[]>([]);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dropId, setDropId] = useState<string | null>(null);
+  const [open, setOpen] = useState<DockKey | null>(null);
+  const cal = useCalendar();
 
   const load = useCallback(() => {
-    api.get<Nexus>('/nexus').then((d) => { setData(d); setLayout(d.layout); setError(''); }).catch((e) => setError(e.message));
+    api.get<Nexus>('/nexus').then((d) => { setData(d); setError(''); }).catch((e) => setError(e.message));
   }, []);
   useEffect(() => { load(); return onDataChanged(load); }, [load]);
-
-  async function persist(next: LayoutItem[]) {
-    setLayout(next);
-    try { await updatePrefs({ dashboard_layout: next }); } catch { /* reported by updatePrefs */ }
-  }
-  const move = (id: string, dir: -1 | 1) => {
-    const i = layout.findIndex((w) => w.id === id);
-    let j = i + dir;
-    while (j >= 0 && j < layout.length && !layout[j].visible) j += dir; // swap with nearest visible neighbour
-    if (j < 0 || j >= layout.length) return;
-    const next = [...layout];
-    [next[i], next[j]] = [next[j], next[i]];
-    persist(next);
-  };
-  const setVisible = (id: string, visible: boolean) => persist(layout.map((w) => (w.id === id ? { ...w, visible } : w)));
-  const dropOn = (targetId: string) => {
-    if (!dragId || dragId === targetId) return;
-    const next = layout.filter((w) => w.id !== dragId);
-    next.splice(next.findIndex((w) => w.id === targetId), 0, layout.find((w) => w.id === dragId)!);
-    persist(next);
-  };
-  async function resetLayout() {
-    if (!(await updatePrefs({ dashboard_layout: null }))) return;
-    load();
-    toast('Layout reset to the default', 'ok');
-  }
 
   async function completeTask(id: number) {
     try {
@@ -102,13 +73,12 @@ export function NexusPage() {
   if (error) return <div className="page"><div className="alert">Could not load the Central Nexus: {error}</div></div>;
   if (!data) return <div className="page"><div className="skeleton" style={{ height: 40, width: 320 }} /><div className="skeleton mt-6" style={{ height: 240 }} /></div>;
 
-  const titleOf = Object.fromEntries(data.widgets.map((w) => [w.id, w.title]));
   const p = data.profile;
-  const greetingName = p.full_name?.split(/\s+/)[0];
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
   const render: Record<string, () => ReactNode> = {
+    activity: () => data.command ? <SyncGraph a={data.command.activity} /> : null,
+    sync: () => <SyncReport data={data} />,
+    magi: () => data.command ? <div className="stack"><MagiPanel m={data.command.magi} /><ul className="list">{data.command.magi.map((m) => <li key={m.key}><span className="grow"><span className="t">{m.name} · {m.system}</span><span className="s">{m.detail}</span></span></li>)}</ul></div> : null,
     profile: () => (
       <div className="stack">
         <div className="between wrap" style={{ alignItems: 'flex-start' }}>
@@ -357,82 +327,70 @@ export function NexusPage() {
     ),
   };
 
-  const visible = layout.filter((w) => w.visible);
-  const hidden = layout.filter((w) => !w.visible);
+  const c = data.command;
+  const due = data.deadlines.items;
+  const dock: DockItem[] = [
+    { key: 'magi', code: 'MAGI', label: 'MAGI', alert: c?.magi.some((m) => m.status === 'review') },
+    { key: 'deadlines', code: 'DLN', label: 'Deadlines', badge: due.length, alert: due.some((t) => t.overdue) },
+    { key: 'profile', code: 'PRF', label: 'Profile' },
+    { key: 'activity', code: 'SYN', label: 'Activity', badge: c?.activity.this_week },
+    { key: 'development', code: 'DEV', label: 'Portfolio' },
+    { key: 'teaching', code: 'TCH', label: 'Teaching' },
+    { key: 'research', code: 'RSC', label: 'Research' },
+    { key: 'extension', code: 'EXT', label: 'Extension' },
+    { key: 'pd', code: 'CPD', label: 'Training' },
+    { key: 'recent_records', code: 'UPD', label: 'Updates' },
+    { key: 'accomplishments', code: 'ACC', label: 'Awards' },
+    { key: 'recent_cvs', code: 'CVS', label: 'CVs' },
+    { key: 'captures', code: 'CAP', label: 'Insights', badge: data.captures.length },
+  ];
+  const TITLE: Record<string, string> = { magi: 'MAGI decision', calendar: 'Calendar', activity: 'Synchronization graph', sync: 'Synchronization report' };
+  const linkArea = (k: string) => (k.startsWith('link-') ? c?.sync.areas.find((a) => a.key === k.slice(5)) : undefined);
+  const titleOf = (k: string) => { const la = linkArea(k); return la ? `${la.label} synchronization` : TITLE[k] || data.widgets.find((w) => w.id === k)?.title || k; };
 
+  if (!c) return <div className="page"><div className="alert">The unit monitor has no data yet.</div></div>;
   return (
-    <div className="page nexus-page">
-      <div className="page-head">
-        <div>
-          <div className="crumb"><span className="bar" /><span className="label">Command Center · Central Nexus</span></div>
-          <h1 className="display">{greetingName ? `${greeting}, ${greetingName}.` : 'Central Nexus'}</h1>
-          <div className="sub">
-            {fmtDate(data.today)} · <span style={{ color: 'var(--orange)' }}>Faculty credentials</span> · Synchronize knowledge, achievement, and purpose into a coherent academic identity.
+    <div className="page nexus-page unit-page">
+      <h1 className="sr-only">Central Nexus</h1>
+      <UnitMonitor data={data} dock={dock} onOpen={setOpen} cal={cal} />
+      {open && (
+        <Overlay onClose={() => setOpen(null)} label={titleOf(open)}>
+          <div className={`modal um-pop nexus-page ${open === 'activity' ? 'modal-wide' : ''} ${open.startsWith('link-') ? 'um-pop-alert' : ''}`} data-pop={open}>
+            <header className="modal-head"><span className="code">{CODE[open] || linkArea(open)?.link}</span><h2>{titleOf(open)}</h2>
+              <button className="icon-btn" aria-label="Close" onClick={() => setOpen(null)}><Icon name="close" /></button></header>
+            <div className="modal-body">{linkArea(open) ? <SyncAlert a={linkArea(open)!} onOpen={setOpen} /> : render[open]?.()}</div>
           </div>
-        </div>
-        <div className="actions">
-          {editing ? (
-            <>
-              <button className="btn btn-ghost" onClick={resetLayout} disabled={!data.layout_customised && !prefs?.layout_customised}><Icon name="restore" />Reset to default</button>
-              <button className="btn btn-primary" onClick={() => setEditing(false)}><Icon name="check" />Done</button>
-            </>
-          ) : (
-            <>
-              <button className="btn" onClick={() => setEditing(true)}><Icon name="sliders" />Configure</button>
-              <button className="btn btn-accent" onClick={openCapture}><Icon name="plus" />Gestalt Insight</button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {data.command && <CommandDisplay c={data.command} mode="faculty" />}
-
-      {editing && (
-        <div className="panel accent-violet" style={{ marginBottom: 'var(--s-4)' }}>
-          <div className="panel-body">
-            <div className="between wrap">
-              <span className="muted" style={{ fontSize: 13 }}>Drag widgets to reorder, or use the arrows. Hidden widgets can be restored below. Changes save automatically.</span>
-            </div>
-            {hidden.length > 0 && (
-              <div className="row wrap mt-3">
-                <span className="label">Hidden</span>
-                {hidden.map((w) => (
-                  <button key={w.id} className="btn btn-sm" onClick={() => setVisible(w.id, true)}><Icon name="eye" />{titleOf[w.id]}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        </Overlay>
       )}
+    </div>
+  );
+}
 
-      <div className="widget-grid" style={{ gridAutoFlow: 'dense' }}>
-        {visible.map((w, i) => (
-          <section key={w.id}
-            className={`panel widget eva-widget ${SIZE[w.id] || 'w-4'} ${w.id === 'profile' ? 'accent-orange' : ''} ${editing ? 'is-editing' : ''} ${dragId === w.id ? 'is-dragging' : ''} ${dropId === w.id ? 'is-drop' : ''}`}
-            aria-labelledby={`w-${w.id}`}
-            draggable={editing}
-            onDragStart={(e) => { setDragId(w.id); e.dataTransfer.effectAllowed = 'move'; }}
-            onDragEnd={() => { setDragId(null); setDropId(null); }}
-            onDragOver={(e) => { if (editing && dragId) { e.preventDefault(); setDropId(w.id); } }}
-            onDragLeave={() => setDropId((d) => (d === w.id ? null : d))}
-            onDrop={(e) => { e.preventDefault(); dropOn(w.id); setDropId(null); }}>
-            <header className="panel-head">
-              {editing && <span className="faint" aria-hidden><Icon name="grip" size={16} /></span>}
-              <span className="code">{CODE[w.id]}</span>
-              <h2 id={`w-${w.id}`}>{titleOf[w.id]}</h2>
-              {editing && (
-                <div className="widget-tools">
-                  <button className="icon-btn sm" onClick={() => move(w.id, -1)} disabled={i === 0} aria-label={`Move ${titleOf[w.id]} earlier`}><Icon name="up" /></button>
-                  <button className="icon-btn sm" onClick={() => move(w.id, 1)} disabled={i === visible.length - 1} aria-label={`Move ${titleOf[w.id]} later`}><Icon name="down" /></button>
-                  <button className="icon-btn sm" onClick={() => setVisible(w.id, false)} aria-label={`Hide ${titleOf[w.id]}`}><Icon name="eye-off" /></button>
-                </div>
-              )}
-            </header>
-            <div className="panel-body">{render[w.id]?.()}</div>
-          </section>
+const AREA_LINK: Record<string, string> = { research: '/research', professional: '/portfolio', teaching: '/academic', extension: '/academic', cpd: '/portfolio/development' };
+
+/** How each synchronization ratio is worked out, so the numbers can be trusted. */
+function SyncReport({ data }: { data: Nexus }) {
+  const s = data.command!.sync;
+  return (
+    <div className="stack">
+      <p className="muted" style={{ margin: 0 }}>
+        The ratio is the average of the areas that have records. Each area is worked out from your own records only.
+      </p>
+      <ul className="list sync-report">
+        {s.areas.map((a) => (
+          <li key={a.key}>
+            <span className="tag">{a.link}</span>
+            <span className="grow"><span className="t">{a.label}</span><span className="s">{a.basis}</span></span>
+            <span className="num" style={{ color: a.value == null ? 'var(--text-3)' : 'var(--text)' }}>{a.value == null ? 'No data' : `${a.value}%`}</span>
+            <Link to={AREA_LINK[a.key] || '/'} className="btn btn-sm">Open</Link>
+          </li>
         ))}
+      </ul>
+      <div className="faint" style={{ fontSize: 12 }}>
+        Research: average stage of live projects (idea 10% … completed 100%). Professional: portfolio records with evidence and the
+        recommended details. Teaching: active courses with an approved syllabus. Extension: completed activities count fully and ongoing
+        ones at 60%. Development: training hours this year against {s.cpd_target} hours.
       </div>
-      {visible.length === 0 && <Empty title="All widgets are hidden.">Use Configure to show them again.</Empty>}
     </div>
   );
 }

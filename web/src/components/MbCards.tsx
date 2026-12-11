@@ -147,7 +147,7 @@ export function ExtraCard({ it, x }: { it: XItem; x: XApi }) {
       return <div className="mb-stat">
         {field('mb-stat-v num', String(d.value ?? ''), '87%', 'Figure', (s) => ({ value: s }), true)}
         {field('mb-stat-l', it.text || '', 'What it measures', 'What the figure measures', (s) => ({ text: s }))}
-        {field(`mb-stat-d ${/^[+▲↑]/.test(delta) ? 'up' : /^[-−▼↓]/.test(delta) ? 'down' : ''}`, d.delta, '+12% since last term', 'Change', (s) => ({ delta: s }))}
+        {field(`mb-stat-d ${/^[+▲↑]/.test(delta) ? 'up' : /^[-−▼↓]/.test(delta) ? 'down' : ''}`, d.delta, 'Add a note (optional)', 'Change', (s) => ({ delta: s }))}
       </div>;
     }
     case 'cite': {

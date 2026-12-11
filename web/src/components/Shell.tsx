@@ -319,7 +319,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <button className="icon-btn show-mobile" onClick={() => setMobileNav(true)} aria-label="Open navigation"><Icon name="menu" /></button>
         <button className="icon-btn show-mobile" onClick={openSearch} aria-label="Global search"><Icon name="search" /></button>
         <span className="spacer" />
-        <button className="btn btn-accent btn-sm hide-mobile" onClick={openCapture} title="Jot down an idea, task or accomplishment (C)"><Icon name="plus" />Gestalt Insight</button>
+        <button className="btn btn-accent btn-sm hide-mobile" onClick={openCapture} title="Gestalt Insight: jot down an idea, task or accomplishment (C)"><Icon name="plus" />Gestalt</button>
         <button className="icon-btn show-mobile" onClick={openCapture} aria-label="Gestalt Insight" style={{ color: 'var(--orange)' }}><Icon name="plus" /></button>
         {desktop?.capture && <button className="btn btn-sm hide-mobile" onClick={() => void screenCapture()} title="Drag over the screen to copy a screenshot (Ctrl+Shift+S; Ctrl+Shift+Alt+S from any app)"><Icon name="snip" />Capture</button>}
         {desktop?.capture && <button className="icon-btn show-mobile" onClick={() => void screenCapture()} aria-label="Capture a screenshot"><Icon name="snip" /></button>}
