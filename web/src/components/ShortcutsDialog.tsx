@@ -22,7 +22,7 @@ export const SHORTCUTS: { level: string; title: string; note?: string; keys: [st
     ['Alt ←  /  Alt →', 'Back, forward'],
     ['Ctrl \\', 'Show or hide the sidebar'],
     ['Ctrl .', 'Context panel: pending tasks and recent changes'],
-    ['Ctrl +  /  Ctrl −  /  Ctrl 0', 'Zoom in, out, reset'],
+    ['Ctrl +  /  Ctrl −  /  Ctrl 0', 'Zoom in, out, back to the automatic size'],
     ['F11', 'Full screen window'],
     ['Right-click', 'Cut, copy, paste and spelling in any text field'],
   ] },

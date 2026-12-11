@@ -1,11 +1,11 @@
-// UHD QA: every page at desktop sizes from 1024×768 to 2560×1440, and at 2× (high-DPI) scaling.
+// UHD QA: every page at desktop sizes from 1024×768 to 3840×2160 (UHD), and at 2× (high-DPI) scaling.
 // Flags horizontal page scroll and visible elements that spill past the window's right edge.
-//   npm run build && xvfb-run -a -s "-screen 0 2600x1500x24" node scripts/qa/layout-sizes.cjs <shots-dir> [scale]
+//   npm run build && xvfb-run -a -s "-screen 0 3900x2250x24" node scripts/qa/layout-sizes.cjs <shots-dir> [scale]
 const { _electron } = require('playwright'); const fs = require('fs'); const path = require('path');
 const OUT = path.resolve(process.argv[2] || 'layout-shots'); fs.mkdirSync(OUT, { recursive: true }); const SCALE = process.argv[3] || '1';
 const S = fs.mkdtempSync(path.join(require('os').tmpdir(), 'synchronia-layout-'));
 const PAGES = ['/', '/calendar', '/academic', '/research', '/research?tab=projects', '/research?tab=literature', '/portfolio', '/portfolio/profile', '/portfolio/timeline', '/portfolio/education', '/credentials', '/cv', '/intelligence', '/knowledge', '/settings', '/timer', '/moodboard', '/system-check'];
-const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440]];
+const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080], [2560, 1440], [3840, 2160]];
 (async () => {
   const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', `--force-device-scale-factor=${SCALE}`, path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S, SYNCHRONIA_DOWNLOAD_DIR: S }, timeout: 180000 });
   const w = await app.firstWindow(); await w.waitForSelector('.eva-status', { timeout: 90000 });
@@ -31,7 +31,7 @@ const SIZES = [[1024, 768], [1280, 720], [1366, 768], [1536, 864], [1920, 1080],
         return { pageScroll, out: [...new Set(out)].slice(0, 4) };
       });
       if (res.pageScroll > 2 || res.out.length) findings.push(`${W}×${H}@${SCALE}x ${r}: ${res.pageScroll > 2 ? `page scrolls sideways by ${res.pageScroll}px; ` : ''}${res.out.join(' | ')}`);
-      if ([1024, 1920, 2560].includes(W) && ['/', '/research', '/credentials', '/cv', '/settings'].includes(r)) await w.screenshot({ path: path.join(OUT, `${W}x${H}@${SCALE}x${r.replace(/[/?=&]+/g, '_') || '_home'}.png`) });
+      if ([1024, 1920, 2560, 3840].includes(W) && ['/', '/research', '/credentials', '/cv', '/settings'].includes(r)) await w.screenshot({ path: path.join(OUT, `${W}x${H}@${SCALE}x${r.replace(/[/?=&]+/g, '_') || '_home'}.png`) });
     }
   }
   console.log(findings.length ? findings.join('\n') : `layout: ${SIZES.length} sizes × ${PAGES.length} pages at ${SCALE}x — no sideways scroll, nothing past the window edge`);

@@ -178,12 +178,24 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     // Window shortcuts. There is no menu bar, so these are handled here; editing keys (Ctrl+C/X/V/A/Z/Y) are Chromium's own.
+    // UHD: the interface is laid out for about 1920×1080. On a bigger window at 100% Windows scaling (a 4K screen,
+    // 2560×1440, ultrawide) it is enlarged in quarter steps up to 200%, so text and controls keep their size instead of
+    // shrinking into a sea of space. Ctrl + / − / 0 adjust on top of that (Ctrl+0 goes back to the automatic size).
+    let userZoom = 0;
+    const autoScale = () => { const [w, h] = win.getContentSize(); return Math.min(2, Math.max(1, Math.floor(Math.min(w / 1920, h / 1080) * 4) / 4)); };
+    const applyZoom = () => {
+      if (!win || win.isDestroyed()) return;
+      const f = autoScale(); const wc = win.webContents;
+      wc.setZoomLevel(Math.log(f) / Math.log(1.2) + userZoom);
+      try { win.setTitleBarOverlay({ height: Math.round(56 * wc.getZoomFactor()) }); } catch { /* not every platform has the overlay */ }
+    };
+    win.on('resize', applyZoom); win.webContents.on('did-finish-load', applyZoom);
     win.webContents.on('before-input-event', (e, input) => {
       if (input.type !== 'keyDown') return;
-      const ctrl = input.control || input.meta; const wc = win.webContents; const k = input.key;
-      if (ctrl && !input.alt && (k === '=' || k === '+' || input.code === 'NumpadAdd')) { e.preventDefault(); wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 4)); }
-      else if (ctrl && !input.alt && (k === '-' || k === '_' || input.code === 'NumpadSubtract')) { e.preventDefault(); wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3)); }
-      else if (ctrl && !input.alt && (k === '0' || input.code === 'Numpad0')) { e.preventDefault(); wc.setZoomLevel(0); }
+      const ctrl = input.control || input.meta; const k = input.key;
+      if (ctrl && !input.alt && (k === '=' || k === '+' || input.code === 'NumpadAdd')) { e.preventDefault(); userZoom = Math.min(userZoom + 0.5, 4); applyZoom(); }
+      else if (ctrl && !input.alt && (k === '-' || k === '_' || input.code === 'NumpadSubtract')) { e.preventDefault(); userZoom = Math.max(userZoom - 0.5, -3); applyZoom(); }
+      else if (ctrl && !input.alt && (k === '0' || input.code === 'Numpad0')) { e.preventDefault(); userZoom = 0; applyZoom(); }
       else if (k === 'F11' && !ctrl) { e.preventDefault(); win.setFullScreen(!win.isFullScreen()); }
     });
     // Right-click everywhere: editing in text boxes (with spelling suggestions), copying selected text, links and pictures.

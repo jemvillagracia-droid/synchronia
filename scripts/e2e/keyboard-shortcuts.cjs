@@ -57,10 +57,11 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
 
   // Window: zoom and full screen
   await w.locator('h1').first().click();
+  const z0 = await main((b) => b.webContents.getZoomLevel());
   await key('=', ['control']); const z1 = await main((b) => b.webContents.getZoomLevel());
   await key('-', ['control']); await key('-', ['control']); const z2 = await main((b) => b.webContents.getZoomLevel());
   await key('0', ['control']); const z3 = await main((b) => b.webContents.getZoomLevel());
-  ok('Ctrl+= zooms in, Ctrl+- zooms out, Ctrl+0 resets', z1 > 0 && z2 < 0 && z3 === 0, `${z1} ${z2} ${z3}`);
+  ok('Ctrl+= zooms in, Ctrl+- zooms out, Ctrl+0 resets', z1 > z0 && z2 < z0 && Math.abs(z3 - z0) < 1e-9, `${z0} ${z1} ${z2} ${z3}`);
   await key('F11'); await w.waitForTimeout(800); const f1 = await main((b) => b.isFullScreen());
   await key('F11'); await w.waitForTimeout(800); const f2 = await main((b) => b.isFullScreen());
   ok('F11 toggles a full-screen window', f1 && !f2, `${f1} ${f2}`);
