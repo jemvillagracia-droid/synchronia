@@ -125,6 +125,32 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       paper_sizes: Object.fromEntries(Object.entries(PAPERS).map(([k, v]) => [k, v.label])),
     };
   };
+  // Drafts of unsaved form text (see migrations/032_drafts.sql). Kept 30 days.
+  const DRAFT_KEY = /^[a-z0-9_:-]{1,120}$/;
+  const draftKey = (k) => { if (!DRAFT_KEY.test(k)) throw new HttpError(422, 'Invalid draft name', { key: 'Letters, digits, _ : and - only' }); return k; };
+  const draftOut = (r) => ({ key: r.key, label: r.label, type: r.type, id: r.record_id, at: r.updated_at, data: r.data_json ? JSON.parse(r.data_json) : undefined });
+  api.get('/drafts', (req, res) => {
+    db.prepare("DELETE FROM drafts WHERE user_id = ? AND updated_at < strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days')").run(req.user.id);
+    res.json(db.prepare('SELECT key, label, type, record_id, updated_at FROM drafts WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id).map(draftOut));
+  });
+  api.get('/drafts/:key', (req, res) => {
+    const r = db.prepare('SELECT * FROM drafts WHERE user_id = ? AND key = ?').get(req.user.id, draftKey(req.params.key));
+    res.json(r ? draftOut(r) : null);
+  });
+  api.put('/drafts/:key', (req, res) => {
+    const key = draftKey(req.params.key); const b = req.body || {};
+    if (!b.data || typeof b.data !== 'object' || Array.isArray(b.data)) throw new HttpError(422, 'Validation failed', { data: 'An object of field values' });
+    const json = JSON.stringify(b.data);
+    if (json.length > 500000) throw new HttpError(413, 'Draft too large');
+    const label = String(b.label || 'Form').slice(0, 120);
+    const type = b.type == null ? null : String(b.type).slice(0, 60);
+    const id = Number.isInteger(b.id) ? b.id : null;
+    db.prepare(`INSERT INTO drafts (user_id, key, label, type, record_id, data_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+      ON CONFLICT(user_id, key) DO UPDATE SET label = excluded.label, type = excluded.type, record_id = excluded.record_id, data_json = excluded.data_json, updated_at = excluded.updated_at`)
+      .run(req.user.id, key, label, type, id, json);
+    res.json({ ok: true });
+  });
+  api.delete('/drafts/:key', (req, res) => { db.prepare('DELETE FROM drafts WHERE user_id = ? AND key = ?').run(req.user.id, draftKey(req.params.key)); res.json({ ok: true }); });
   api.get('/preferences', (req, res) => res.json(readPrefs(req.user.id)));
   api.put('/preferences', (req, res) => {
     const b = req.body || {};

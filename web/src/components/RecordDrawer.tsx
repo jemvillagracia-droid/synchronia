@@ -9,6 +9,7 @@ import { desktop, openReference } from '../lib/desktop';
 import type { RecordRow, ResourceSpec } from '../lib/types';
 import { useApp } from './AppContext';
 import { useDirty, confirmDiscard } from '../lib/dirty';
+import { useDraft, readDraft, clearDraft, draftAge, type Draft } from '../lib/drafts';
 
 interface HistoryItem { id: number; action: string; summary: string; at: string; changes: Record<string, [any, any]> | null }
 interface EvidenceItem { link_id: number; id: number; provider: string; external_id: string | null; url: string | null; title: string; linked_at: string }
@@ -102,7 +103,7 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
     setBusy(true); setErrors({});
     try {
       const created = await api.post<RecordRow>(`/records/${type}`, body);
-      dataChanged(); toast(`${spec.label} saved`, 'ok'); onCreated?.(created); onClose();
+      clearDraft(`record:${type}:new`); dataChanged(); toast(`${spec.label} saved`, 'ok'); onCreated?.(created); onClose();
     } catch (e) {
       if (e instanceof ApiError) { setErrors(e.details || {}); if (!e.details) toast(e.message, 'error'); }
     } finally { setBusy(false); }
@@ -121,7 +122,7 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
     setBusy(true); setErrors({});
     try {
       const updated = await api.patch<RecordRow>(`/records/${type}/${id}`, patch);
-      setRow(updated); setEditing(false); dataChanged(); toast('Saved', 'ok');
+      setRow(updated); setEditing(false); clearDraft(`record:${type}:${id}`); dataChanged(); toast('Saved', 'ok');
     } catch (err) {
       if (err instanceof ApiError) { setErrors(err.details || {}); if (!err.details) toast(err.message, 'error'); }
     } finally { setBusy(false); }
@@ -201,7 +202,26 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
     return (row?.[k] ?? null) !== (v === '' ? null : v);
   });
   useDirty(`record-${type}-${id ?? 'new'}`, isDirty);
-  const guardedClose = () => { if (isDirty && !confirmDiscard()) return; onClose(); };
+  // A copy of unsaved changes is kept on this computer while you type (never secret fields), so a crash loses nothing.
+  const draftKey = `record:${type}:${id ?? 'new'}`;
+  const [found, setFound] = useState<Draft | null>(null);
+  useEffect(() => { let live = true; setFound(null); void readDraft(draftKey).then((d) => { if (live) setFound(d); }); return () => { live = false; }; }, [draftKey]);
+  const safeData = () => Object.fromEntries(Object.entries(draft).filter(([k]) => spec?.fields[k]?.type !== 'secret'));
+  useDraft(draftKey, isDirty && !found, () => ({ label: spec?.label || humanize(type), type, id, data: safeData() }), [draft]);
+  const restoreDraft = () => {
+    if (!found || !spec) return;
+    const data = Object.fromEntries(Object.entries(found.data).filter(([k]) => spec.fields[k] && spec.fields[k].type !== 'secret'));
+    if (isNew) setDraft((d) => ({ ...d, ...data }));
+    else {
+      if (!row) return;
+      const base: Record<string, any> = {};
+      for (const [name, f] of Object.entries(spec.fields)) if (f.type !== 'json') base[name] = f.type === 'secret' ? '' : row[name];
+      setDraft({ ...base, ...data }); setErrors({}); setEditing(true); setTab('details');
+    }
+    setFound(null); toast('Unsaved changes restored. Save to keep them.', 'ok');
+  };
+  const discardDraft = () => { clearDraft(draftKey); setFound(null); };
+  const guardedClose = () => { if (isDirty && !confirmDiscard()) return; if (isDirty) clearDraft(draftKey); onClose(); };
 
   const ver = row?.verification ? VERIFICATION_INFO[row.verification] : null;
   const recommended = spec?.recommended || [];
@@ -218,6 +238,14 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
         </div>
         {error && <div className="modal-body"><div className="alert">{error}</div></div>}
         {!row && !error && !isNew && <div className="modal-body"><div className="skeleton" /><div className="skeleton" style={{ width: '60%' }} /></div>}
+        {found && spec && (isNew || row) && (
+          <div className="draft-banner" role="status">
+            <Icon name="history" />
+            <span><b>Unsaved changes found</b> from {draftAge(found.at)}, kept when SYNCHRONIA closed before they were saved.</span>
+            <button type="button" className="btn btn-sm btn-primary" onClick={restoreDraft}>Restore</button>
+            <button type="button" className="btn btn-sm" onClick={discardDraft}>Discard</button>
+          </div>
+        )}
 
         {isNew && spec && (
           <>

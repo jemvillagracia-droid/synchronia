@@ -19,6 +19,8 @@ export interface DesktopBridge {
   capture?: () => Promise<CaptureResult>;
   /** The result of a capture started from the global shortcut (Ctrl+Shift+Alt+S). */
   onCaptured?: (cb: (r: CaptureResult) => void) => () => void;
+  /** After the window recovered from a crash: why, and when (once; null otherwise). */
+  takeRecovery?: () => Promise<{ reason: string; at: string } | null>;
   onDownload: (cb: (info: { state: 'completed' | 'cancelled' | 'interrupted'; name: string; path?: string }) => void) => () => void;
 }
 

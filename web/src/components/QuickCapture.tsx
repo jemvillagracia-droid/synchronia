@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Overlay } from './Overlay';
 import { Field } from './Field';
@@ -8,6 +8,7 @@ import { localToday } from '../lib/format';
 import { useApp } from './AppContext';
 import { AutoText } from './AutoText';
 import { useDirty, confirmDiscard } from '../lib/dirty';
+import { useDraft, readDraft, clearDraft, draftAge, type Draft } from '../lib/drafts';
 
 const KINDS = [
   { id: 'task', label: 'Task' },
@@ -47,6 +48,8 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const ctx = moodboardContext(location.pathname);
+  // Text left unsaved by a crash or forced quit comes back on its own.
+  const [restored, setRestored] = useState<Draft<{ kind: Kind; title: string; body: string; due: string; priority: string; module: string }> | null>(null);
   const [kind, setKind] = useState<Kind>('task');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -64,7 +67,17 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   // Typed text is never lost by Escape, the scrim or the Close button: closing asks first.
   const dirty = !!(title.trim() || body.trim());
   useDirty('gestalt-insight', dirty);
-  const close = () => { if (dirty && !confirmDiscard()) return; onClose(); };
+  const started = useRef(false); started.current = !!(title || body);
+  // Text left unsaved by a crash or forced quit comes back on its own (unless typing has already started).
+  useEffect(() => {
+    void readDraft<{ kind: Kind; title: string; body: string; due: string; priority: string; module: string }>('gestalt').then((d) => {
+      if (!d || started.current) return;
+      const v = d.data;
+      setKind(v.kind || 'task'); setTitle(v.title || ''); setBody(v.body || ''); setDue(v.due || ''); setPriority(v.priority || 'normal'); setModule(v.module || 'general'); setRestored(d);
+    });
+  }, []);
+  useDraft('gestalt', dirty, () => ({ label: 'Gestalt Insight', data: { kind, title, body, due, priority, module } }), [kind, title, body, due, priority, module]);
+  const close = () => { if (dirty && !confirmDiscard()) return; clearDraft('gestalt'); onClose(); };
   const again = () => requestAnimationFrame(() => document.querySelector<HTMLElement>('.gi [data-autofocus]')?.focus());
 
   async function submit(e?: FormEvent) {
@@ -80,6 +93,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
         const bottom = b.items.length ? Math.max(...b.items.map((i) => i.y + (i.h || 0))) + 40 : 0;
         await api.post(`/moodboards/${b.board.id}/items`, { kind: 'note', text: [title.trim(), body.trim()].filter(Boolean).join('\n\n'), x: left, y: bottom, w: 240, h: 170, color: 'violet' });
         dataChanged();
+        clearDraft('gestalt');
         toast(`Pinned to the moodboard “${b.board.title}”`, 'ok', [{ label: 'Open', run: () => navigate(`/moodboard/${b.board.id}`) }]);
         if (keepOpen) { setTitle(''); setBody(''); again(); } else onClose();
         return;
@@ -88,6 +102,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
         ? { kind, title, body, due_date: due || null, priority, module, is_deadline: isDeadline }
         : { kind, title, body, event_date: eventDate || null, module: module === 'cv' ? 'general' : module });
       dataChanged();
+      clearDraft('gestalt');
       toast(`${KINDS.find((k) => k.id === kind)!.label} saved`, 'ok');
       if (keepOpen) { setTitle(''); setBody(''); setDue(''); setIsDeadline(false); again(); }
       else onClose();
@@ -112,6 +127,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
                 onClick={() => { setKind(k.id); if (k.id !== 'task' && module === 'cv') setModule('general'); }}>{k.label}</button>
             ))}
           </div>
+          {restored && dirty && <div className="gi-restored" role="status">Your unsaved text from {draftAge(restored.at)} is back.</div>}
           {formError && <div className="alert">{formError}</div>}
           <Field label="Title" required error={errors.title}>
             <AutoText data-autofocus value={title} maxLength={500} onChange={setTitle}

@@ -2855,3 +2855,10 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .um-prog-sum, .um-prog-none { margin-top: 6px; font-family: var(--font-mono); font-size: 11px; color: var(--nx-sub); }
 .um-pop-alert { max-height: calc(100vh - 40px); }
 @media (prefers-reduced-motion: reduce) { .um-prog-row .bar i.on { animation: none; } }
+
+/* Drafts: unsaved changes found after a crash or forced quit */
+.draft-banner { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; margin: var(--s-3) var(--s-4) 0; padding: var(--s-3) var(--s-4);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); font-size: var(--fs-sm); }
+.draft-banner > svg { width: 18px; height: 18px; color: var(--warn); flex: none; }
+.draft-banner > span { flex: 1 1 260px; min-width: 0; }
+.gi-restored { font-size: var(--fs-sm); color: var(--warn); }

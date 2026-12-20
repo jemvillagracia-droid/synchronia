@@ -15,6 +15,7 @@ import type { Notification, RecordRow } from '../lib/types';
 import { Overlay } from './Overlay';
 import { StatusBar } from './StatusBar';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { listDrafts } from '../lib/drafts';
 import { desktop, type CaptureResult } from '../lib/desktop';
 
 function useClickAway(open: boolean, close: () => void) {
@@ -218,7 +219,7 @@ function ContextPanel({ onClose, onShortcuts }: { onClose: () => void; onShortcu
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { prefs, updatePrefs, openCapture, openSearch, toast } = useApp();
+  const { prefs, updatePrefs, openCapture, openSearch, toast, openRecord, openNew } = useApp();
   const [mobileNav, setMobileNav] = useState(false);
   // Capture: a screenshot of a dragged area, copied to the clipboard (pastes here or in any other app).
   const captured = (r: CaptureResult) => {
@@ -227,6 +228,16 @@ export function Shell({ children }: { children: ReactNode }) {
   };
   const screenCapture = async () => { if (!desktop?.capture) return; try { captured(await desktop.capture()); } catch { captured({ ok: false, reason: 'unavailable' }); } };
   useEffect(() => desktop?.onCaptured?.(captured), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // After a crash the window is reloaded by the desktop shell: say so, and offer back any unsaved form text.
+  useEffect(() => {
+    void desktop?.takeRecovery?.().then(async (r) => {
+      if (!r) return;
+      const drafts = await listDrafts();
+      const open = (d: (typeof drafts)[number]) => () => { if (d.key === 'gestalt') openCapture(); else if (d.type && d.id) openRecord(d.type, d.id); else if (d.type) openNew(d.type); };
+      toast(`SYNCHRONIA recovered from a crash. Everything you saved is safe.${drafts.length ? ` Unsaved text was kept: ${drafts.slice(0, 2).map((d) => d.label).join(', ')}${drafts.length > 2 ? ` and ${drafts.length - 2} more` : ''}.` : ''}`,
+        'info', drafts.slice(0, 2).map((d) => ({ label: `Open ${d.label}`, run: open(d) })));
+    }).catch(() => {});
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [contextOpen, setContextOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [goPending, setGoPending] = useState(false);

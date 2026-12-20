@@ -230,11 +230,38 @@ if (!app.requestSingleInstanceLock()) {
     // An editor with unsaved changes blocks closing; ask what to do instead of discarding silently.
     win.webContents.on('will-prevent-unload', (e) => {
       const choice = dialog.showMessageBoxSync(win, {
-        type: 'warning', buttons: ['Stay and save', 'Close without saving'], defaultId: 0, cancelId: 0,
+        type: 'warning', buttons: ['Stay and save', 'Close anyway'], defaultId: 0, cancelId: 0,
         title: 'Unsaved changes', message: 'Some changes have not been saved yet.',
-        detail: 'Stay to let SYNCHRONIA finish saving, or close and discard the unsaved changes.',
+        detail: 'Stay to save them. If you close anyway, what you typed is kept as a draft on this computer and offered back the next time you open that form.',
       });
       if (choice === 1) e.preventDefault();
+    });
+    // Crash recovery. Saved work is already on disk (every save is written before it is confirmed), and forms keep a
+    // draft of unsaved text, so when the window's page crashes or is killed it is simply loaded again and told to say
+    // so. More than three crashes in a minute stop the loop and ask. A page that stops answering can be reloaded.
+    const crashLog = path.join(dataDir, 'logs', 'crashes.log');
+    const logCrash = (what) => { try { fs.mkdirSync(path.dirname(crashLog), { recursive: true }); fs.appendFileSync(crashLog, `${new Date().toISOString()} ${what}\n`); } catch { /* logging must never get in the way */ } };
+    let crashes = []; let pendingRecovery = null;
+    ipcMain.removeHandler('synchronia:take-recovery');
+    ipcMain.handle('synchronia:take-recovery', () => { const r = pendingRecovery; pendingRecovery = null; return r; });
+    win.webContents.on('render-process-gone', (_e, d) => {
+      if (d.reason === 'clean-exit' || !win || win.isDestroyed()) return;
+      logCrash(`window ${d.reason} (exit code ${d.exitCode})`);
+      const now = Date.now(); crashes = crashes.filter((t) => now - t < 60000); crashes.push(now);
+      if (crashes.length > 3) {
+        const r = dialog.showMessageBoxSync(win, { type: 'error', buttons: ['Try again', 'Quit SYNCHRONIA'], defaultId: 0, cancelId: 1, title: 'SYNCHRONIA keeps stopping',
+          message: 'The window stopped several times in a row.', detail: 'Everything you saved is safe. Try again, or quit and open SYNCHRONIA later. If it keeps happening, open System Check after restarting.' });
+        if (r === 1) { app.quit(); return; }
+        crashes = [];
+      }
+      pendingRecovery = { reason: d.reason, at: new Date().toISOString() };
+      setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 300);
+    });
+    win.webContents.on('unresponsive', () => {
+      if (!win || win.isDestroyed()) return;
+      const r = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Wait', 'Reload the window'], defaultId: 0, cancelId: 0, title: 'SYNCHRONIA is not responding',
+        message: 'The window is not responding.', detail: 'Wait a little, or reload it. Everything you saved is safe, and unsaved text in forms is kept as a draft.' });
+      if (r === 1 && win && !win.isDestroyed()) { logCrash('window not responding, reloaded'); win.webContents.forcefullyCrashRenderer(); }
     });
     win.on('close', saveState);
     win.on('closed', () => { win = null; app.quit(); }); // the hidden print window must not keep the app alive
