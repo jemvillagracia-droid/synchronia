@@ -20,7 +20,7 @@ import { docImagesRouter } from './docimages.js';
 import { academicRouter } from './academic/routes.js';
 import { backupFile, backupNow, importBackup, integrity, listBackups, scheduleRestore, getBackupCopy, setBackupCopy } from './backup.js';
 import { tx } from './db.js';
-import { systemCheck, systemFix, noteError } from './syscheck.js';
+import { systemCheck, systemFix, noteError, readCrashes } from './syscheck.js';
 import { ROOT, APP_NAME, APP_TAGLINE, APP_VERSION } from './config.js';
 
 const PROFILE_FIELDS = {
@@ -272,6 +272,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
     res.json({
       version: APP_VERSION, integrity: health.integrity || 'ok', restored: health.restore || null, backup_error: health.backup_error || null,
       last_saved_at: last ? last.at : null, last_backup: backups[0] || null, backups: backups.length, records,
+      crashes_today: readCrashes(dataDir, 1).filter((c) => Date.parse(c.at) >= new Date().setHours(0, 0, 0, 0)).length,
     });
   });
   api.post('/system/integrity', (req, res) => { health.integrity = integrity(db); res.json({ integrity: health.integrity }); });

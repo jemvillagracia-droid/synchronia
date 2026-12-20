@@ -9,6 +9,8 @@ export const t12 = (hhmm?: string | null) => {
 /** snake_case → Title Case, with a few academic acronyms preserved. */
 export function humanize(s: string | null | undefined): string {
   if (!s) return '';
+  const whole: Record<string, string> = { co_validator: 'Co-validator', co_investigator: 'Co-investigator', co_author: 'Co-author' };
+  if (whole[s]) return whole[s];
   const keep: Record<string, string> = { cpd: 'CPD', doi: 'DOI', url: 'URL', clo: 'CLO', po: 'PO', ilo: 'ILO', id: 'ID', tos: 'TOS', cv: 'CV' };
   return s.split('_').map((w, i) => keep[w] || (i === 0 ? w.charAt(0).toUpperCase() + w.slice(1) : w)).join(' ');
 }

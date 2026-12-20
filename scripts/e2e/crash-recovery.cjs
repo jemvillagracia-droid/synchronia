@@ -117,10 +117,17 @@ const collectErrors = async () => { allErrors.push(...(await js('window.__errors
   await js("window.__errors = []; addEventListener('error', (e) => window.__errors.push(e.message)); true").catch(() => {});
 
   // 6. A crash loop stops and asks instead of reloading forever
-  for (let i = 0; i < 4; i++) await crash();
+  const toasts = [];
+  for (let i = 0; i < 4; i++) { await crash(); await waitFor("/crash/i.test(document.querySelector('.toast')?.innerText || '')", 8000); toasts.push(await text('.toast')); }
+  const still = toasts.find((t) => /still crashing: the window crashed \d+ times in the last minute/i.test(t));
+  ok('Repeated crashes are noted: "SYNCHRONIA is still crashing"', !!still, toasts.join(' || '));
+  ok('…with a button to System Check', /Open System Check/i.test(still || ''), still);
+  ok('The status bar notes it too', /STILL CRASHING · \d+ TODAY/.test(await text('.statusbar')), await text('.statusbar'));
+  await click('.toast', '/^Open System Check$/');
+  ok('System Check lists the crashes', await waitFor("/Still crashing: \\d+ crashes in the last 7 days/.test(document.body.innerText)", 30000), (await text('main')).slice(0, 300));
   const asked = await app.evaluate(() => globalThis.__asked);
   ok('Repeated crashes within a minute stop the loop and ask (Try again / Quit)', asked >= 1, `asked ${asked}`);
-  ok('After "Try again" the window works', await waitFor("document.querySelector('.eva-status')"));
+  ok('After "Try again" the window works', await waitFor("document.querySelector('.statusbar') && document.querySelector('main')"));
 
   // 7. The whole app is killed: saved records and drafts are still there on the next start
   await go('/?new=trainings'); await waitFor("document.querySelector('.drawer form')");

@@ -1,21 +1,33 @@
 // Primary navigation: grouped like the SOUL ARCHIVE sidebar, numbered, and linking only to modules that exist.
 // Items that open a tab of a module (e.g. /settings?tab=data) are active only on that tab; the module's own item is
 // active on its other tabs.
-export interface NavItem { id: string; label: string; to: string; icon: string; action?: 'capture' }
+export interface NavSub { tab: string; label: string }
+export interface NavItem { id: string; label: string; to: string; icon: string; action?: 'capture'; subs?: NavSub[] }
+
+/** Research Development's sections: its page tabs and, in the expanded sidebar, its sub-items. The first is the
+ *  default tab (shown when no tab is named). */
+export const RESEARCH_TABS: NavSub[] = [
+  { tab: 'overview', label: 'Dashboard' }, { tab: 'projects', label: 'Projects' }, { tab: 'literature', label: 'Literature review' },
+  { tab: 'instruments', label: 'Instruments and validation' }, { tab: 'manuscripts', label: 'Manuscripts' }, { tab: 'dissemination', label: 'Publications' },
+  { tab: 'stages', label: 'Stages' },
+];
 export interface NavGroup { label: string; items: NavItem[] }
 
 export const NAV: NavGroup[] = [
-  // Main compartments only: anything that is a tab inside one of these (Literature Review, Extension, Faculty
-  // Development, Professional Timeline, Backup and Recovery) is reached from its compartment, not listed twice.
+  // Main compartments only: anything that is a tab inside one of these (Extension, Faculty Development, Professional
+  // Timeline, Backup and Recovery) is reached from its compartment, not listed twice. Research Development is the
+  // exception: its sections are listed under it as sub-items (subs) while the sidebar is expanded.
   { label: 'Command Center', items: [
     { id: 'nexus', label: 'Central Nexus', to: '/', icon: 'nexus' },
     { id: 'calendar', label: 'Academic Calendar', to: '/calendar', icon: 'calendar' },
     { id: 'timer', label: 'System Timer', to: '/timer', icon: 'clock' },
     { id: 'moodboard', label: 'Idea Moodboard', to: '/moodboard', icon: 'panel' },
   ] },
-  { label: 'Teaching and Research', items: [
+  { label: 'Teaching', items: [
     { id: 'academic', label: 'Academic Workspace', to: '/academic', icon: 'academic' },
-    { id: 'research', label: 'Research Development', to: '/research', icon: 'research' },
+  ] },
+  { label: 'Research', items: [
+    { id: 'research', label: 'Research Development', to: '/research', icon: 'research', subs: RESEARCH_TABS },
   ] },
   { label: 'Professional Development', items: [
     { id: 'portfolio', label: 'Professional Portfolio', to: '/portfolio', icon: 'portfolio' },
@@ -51,3 +63,11 @@ export function isActive(item: NavItem, pathname: string, search: string): boole
 
 /** Two-digit codes, numbered in order like the SOUL ARCHIVE sidebar. */
 export const navCode = (() => { const m: Record<string, string> = {}; let n = 0; for (const g of NAV) for (const i of g.items) m[i.id] = String(n++).padStart(2, '0'); return m; })();
+
+/** The active sub-item of an item with subs: the tab named in the address, or the first one when none is named. */
+export function activeSub(item: NavItem, pathname: string, search: string): string | null {
+  if (!item.subs || !(pathname === item.to || pathname.startsWith(`${item.to}/`))) return null;
+  if (pathname !== item.to) return null; // a project or instrument page belongs to the module, not to one tab
+  const tab = new URLSearchParams(search).get('tab');
+  return item.subs.some((s) => s.tab === tab) ? tab : item.subs[0].tab;
+}

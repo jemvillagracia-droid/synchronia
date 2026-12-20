@@ -83,3 +83,24 @@ test('problems are found and the repairs fix them', async () => {
   assert.equal(find(r, 'errors').status, 'warn'); assert.match(find(r, 'errors').detail, /boom/);
   assert.equal(r.status, 'warn');
 });
+
+test('window crashes from the crash log are noted: none, one, and still crashing', async () => {
+  const log = path.join(tmp, 'logs', 'crashes.log');
+  fs.rmSync(log, { force: true });
+  let c = find((await call('GET', '/system/check')).body, 'crashes');
+  assert.equal(c.status, 'ok'); assert.match(c.detail, /None in the last 7 days/);
+  assert.equal((await call('GET', '/system/status')).body.crashes_today, 0);
+
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  const old = new Date(Date.now() - 10 * 86400e3).toISOString();
+  fs.writeFileSync(log, `${old} window crashed (exit code 2)\nnot a log line\n${new Date().toISOString()} window crashed (exit code 2)\n`);
+  c = find((await call('GET', '/system/check')).body, 'crashes');
+  assert.equal(c.status, 'info', 'one crash is noted, an older one is ignored'); assert.match(c.detail, /^1 crash in the last 7 days \(1 today\).*the window crashed/);
+  assert.doesNotMatch(c.detail, /Still crashing/);
+
+  fs.appendFileSync(log, `${new Date().toISOString()} window not responding, reloaded\n${new Date().toISOString()} window oom (exit code 9)\n`);
+  c = find((await call('GET', '/system/check')).body, 'crashes');
+  assert.equal(c.status, 'warn'); assert.match(c.detail, /^Still crashing: 3 crashes in the last 7 days \(3 today\).*ran out of memory.*logs\/crashes\.log/);
+  assert.equal((await call('GET', '/system/status')).body.crashes_today, 3);
+  fs.rmSync(log, { force: true });
+});

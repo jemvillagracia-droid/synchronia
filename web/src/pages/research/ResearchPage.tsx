@@ -6,10 +6,14 @@ import { useApp } from '../../components/AppContext';
 import { Icon } from '../../components/Icon';
 import { askText } from '../../components/AskText';
 import { exportFile, type Overview, type ProjectCard, type Stage } from '../../lib/research';
+import { LiteratureMatrix } from './LiteratureMatrix';
+import { ResearchStats } from './ResearchStats';
+import { RESEARCH_TABS } from '../../lib/nav';
+import { ValidationRegister } from './ValidationRegister';
 
 type Tab = 'overview' | 'projects' | 'literature' | 'instruments' | 'manuscripts' | 'dissemination' | 'stages';
-const TABS: [Tab, string][] = [['overview', 'Dashboard'], ['projects', 'Projects'], ['literature', 'Literature review'], ['instruments', 'Instruments'],
-  ['manuscripts', 'Manuscripts'], ['dissemination', 'Publications'], ['stages', 'Stages']];
+// The same sections as the sidebar's sub-items under Research Development.
+const TABS = RESEARCH_TABS.map((t) => [t.tab, t.label]) as [Tab, string][];
 
 /** Research Development: develop, organise and monitor research with as little administration as possible. */
 export function ResearchPage() {
@@ -20,10 +24,10 @@ export function ResearchPage() {
   const load = useCallback(() => { api.get<Overview>(`/research/overview${archived ? '?archived=1' : ''}`).then(setO).catch(() => {}); }, [archived]);
   useEffect(() => { load(); return onDataChanged(load); }, [load]);
   return (
-    <div className="page page-tabs">
+    <div className="page page-tabs res-page">
       <div className="page-head">
         <div>
-          <div className="crumb"><span className="bar" /><span className="label">Academic Operations · Research Development</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Research · Research Development</span></div>
           <h1 className="display">Research Development</h1>
           <div className="sub">Develop research, organise knowledge, advance manuscripts and keep every project's next step in view.</div>
         </div>
@@ -92,18 +96,12 @@ function ProjectCardView({ p }: { p: ProjectCard }) {
 function Dashboard({ o }: { o: Overview }) {
   const { toast } = useApp();
   const navigate = useNavigate();
-  const active = o.groups.active; const inDev = o.groups.in_development;
   async function develop(id: number) {
     try { const p = await api.post<{ id: number }>(`/research/ideas/${id}/develop`); dataChanged(); navigate(`/research/projects/${p.id}`); } catch (e) { toast((e as Error).message, 'error'); }
   }
   return (
     <div className="stack" style={{ gap: 'var(--s-5)' }}>
-      <div className="stat-row">
-        <div className="stat"><div className={`v ${active ? '' : 'zero'}`}>{active.toLocaleString()}</div><div className="k">Active projects</div></div>
-        <div className="stat"><div className={`v ${inDev ? '' : 'zero'}`}>{inDev.toLocaleString()}</div><div className="k">In development</div></div>
-        <div className="stat"><div className={`v ${o.counts.publications ? '' : 'zero'}`}>{o.counts.publications}</div><div className="k">Publications</div></div>
-        <div className="stat"><div className={`v ${o.counts.presentations ? '' : 'zero'}`}>{o.counts.presentations}</div><div className="k">Presentations</div></div>
-      </div>
+      <ResearchStats />
       <div className="res-cols">
         <section className="panel">
           <header className="panel-head"><span className="code">NEXT</span><h2>Suggested next actions</h2></header>
@@ -130,7 +128,7 @@ function Dashboard({ o }: { o: Overview }) {
         </section>
       </div>
       <section>
-        <h2 className="res-h">Projects by stage</h2>
+        <h2 className="res-h">Project board</h2>
         {o.total_projects === 0 ? <div className="empty"><strong>No research projects yet.</strong>Capture an idea above; it becomes a project you can develop step by step.</div> : (
           <div className="res-board">
             {o.stages.filter((s) => o.stage_counts[s.key]).map((s) => {
@@ -204,41 +202,25 @@ function Projects({ o, archived, setArchived }: { o: Overview; archived: boolean
   );
 }
 
-function Literature() {
-  const { openNew, openRecord, toast } = useApp();
-  const [q, setQ] = useState('');
-  const [theme, setTheme] = useState('');
-  const [d, setD] = useState<{ items: any[]; themes: string[]; total?: number } | null>(null);
-  const load = useCallback(() => { api.get<{ items: any[]; themes: string[]; total?: number }>(`/research/literature?${new URLSearchParams({ ...(q ? { q } : {}), ...(theme ? { theme } : {}) })}`).then(setD).catch(() => {}); }, [q, theme]);
-  useEffect(() => { const t = window.setTimeout(load, 200); const off = onDataChanged(load); return () => { window.clearTimeout(t); off(); }; }, [load]);
+function Literature() { return <LiteratureMatrix />; }
+
+/** Instruments: the validation register (filed by year) and the development lab for instruments being built. */
+function Instruments() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'lab' ? 'lab' : 'register';
+  const set = (v: 'register' | 'lab') => { const n = new URLSearchParams(params); n.set('view', v); if (v === 'lab') n.delete('year'); setParams(n, { replace: true }); };
   return (
     <div className="stack">
-      <div className="row wrap">
-        <button className="btn btn-primary" onClick={() => openNew('literature', { item_type: 'journal_article' })}><Icon name="plus" />Add reference</button>
-        <input className="input" style={{ width: 'min(320px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, tags" aria-label="Search literature" />
-        {d && d.themes.length > 0 && <select className="select" style={{ width: 'auto' }} value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Theme"><option value="">All themes</option>{d.themes.map((t) => <option key={t}>{t}</option>)}</select>}
-        <span style={{ flex: 1 }} />
-        <button className="btn btn-sm" onClick={() => exportFile('/research/literature/matrix/export', { format: 'docx' }, toast)}><Icon name="download" />Matrix (Word)</button>
-        <button className="btn btn-sm" onClick={() => exportFile('/research/literature/matrix/export', { format: 'xlsx' }, toast)}><Icon name="download" />Matrix (Excel)</button>
-        {['apa', 'ris', 'bibtex'].map((f) => <a key={f} className="btn btn-sm" href={`/api/research/literature/citations?format=${f}`} download><Icon name="download" />{f === 'apa' ? 'APA list' : f.toUpperCase()}</a>)}
+      <div className="seg" role="radiogroup" aria-label="Instruments view" style={{ alignSelf: 'flex-start' }}>
+        <button role="radio" aria-checked={view === 'register'} onClick={() => set('register')}>Validation register</button>
+        <button role="radio" aria-checked={view === 'lab'} onClick={() => set('lab')}>Development lab</button>
       </div>
-      <p className="faint" style={{ margin: 0, fontSize: 13 }}>The documents themselves stay in Google Drive or your library: open a reference and use its Evidence tab to link the PDF. Adding a reference that is already here (same DOI or title) links the existing one instead of duplicating it.</p>
-      {d && (d.total ?? 0) > d.items.length && <p className="faint" style={{ margin: 0, fontSize: 13 }}>Showing the newest {d.items.length.toLocaleString()} of {(d.total ?? 0).toLocaleString()} references. Search or choose a theme to find the rest; the exports above include every reference.</p>}
-      {!d ? <div className="skeleton" style={{ height: 160 }} /> : d.items.length === 0 ? <div className="empty">No references yet.</div> : (
-        <div className="table-wrap"><table className="table res-matrix">
-          <thead><tr><th style={{ width: '26%' }}>Reference</th><th>Objectives</th><th>Methodology</th><th>Major findings</th><th>Limitations</th><th>Relevance</th></tr></thead>
-          <tbody>{d.items.map((l) => (
-            <tr key={l.id} onClick={() => openRecord('literature', l.id)} style={{ cursor: 'pointer' }}>
-              <td><div>{l.apa}</div>{l.theme && <span className="tag" style={{ marginTop: 4 }}>{l.theme}</span>}</td>
-              <td>{l.objectives}</td><td>{l.methodology}</td><td>{l.findings}</td><td>{l.limitations}</td><td>{l.relevance}</td></tr>
-          ))}</tbody>
-        </table></div>
-      )}
+      {view === 'register' ? <ValidationRegister /> : <InstrumentLab />}
     </div>
   );
 }
 
-function Instruments() {
+function InstrumentLab() {
   const { toast } = useApp();
   const navigate = useNavigate();
   const [rows, setRows] = useState<any[] | null>(null);

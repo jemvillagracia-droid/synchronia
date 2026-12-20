@@ -252,9 +252,10 @@ if (!app.requestSingleInstanceLock()) {
         const r = dialog.showMessageBoxSync(win, { type: 'error', buttons: ['Try again', 'Quit SYNCHRONIA'], defaultId: 0, cancelId: 1, title: 'SYNCHRONIA keeps stopping',
           message: 'The window stopped several times in a row.', detail: 'Everything you saved is safe. Try again, or quit and open SYNCHRONIA later. If it keeps happening, open System Check after restarting.' });
         if (r === 1) { app.quit(); return; }
-        crashes = [];
       }
-      pendingRecovery = { reason: d.reason, at: new Date().toISOString() };
+      // The count tells the page whether this is a repeat, so it can say the window is still crashing.
+      pendingRecovery = { reason: d.reason, at: new Date().toISOString(), count: crashes.length };
+      if (crashes.length > 3) crashes = [];
       setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.reload(); }, 300);
     });
     win.webContents.on('unresponsive', () => {

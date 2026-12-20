@@ -143,16 +143,34 @@ export const FORMS: Record<string, FormLayout> = {
   literature: {
     sections: [
       { title: 'Reference', fields: ['item_type', 'title', 'authors', 'year', 'source', 'volume', 'issue', 'pages', 'publisher', 'doi', 'url'] },
-      { title: 'Review', fields: ['abstract', 'objectives', 'methodology', 'findings', 'limitations', 'relevance', 'citations', 'notes'] },
+      { title: 'Review', fields: ['abstract', 'sample', 'design', 'measures', 'objectives', 'methodology', 'findings', 'limitations', 'relevance', 'citations', 'notes'] },
       { title: 'Organisation', fields: ['theme', 'tags'] },
     ],
-    labels: { item_type: 'Type', authors: 'Authors (Family, Given; Family, Given)', source: 'Journal, book or proceedings', doi: 'DOI', url: 'Source link', findings: 'Major findings',
+    hints: { measures: 'One per line (or separated by semicolons); each shows as a tag in the matrix.' },
+    labels: { sample: 'Sample', design: 'Design', measures: 'Measures', item_type: 'Type', authors: 'Authors (Family, Given; Family, Given)', source: 'Journal, book or proceedings', doi: 'DOI', url: 'Source link', findings: 'Major findings',
       limitations: 'Research limitations', relevance: 'Relevance to my research', citations: 'Potential citations (quotes, pages)', notes: 'Personal research notes', theme: 'Theme', tags: 'Tags' },
   },
   research_instruments: {
     sections: [{ title: 'Instrument', fields: ['title', 'origin', 'purpose', 'source'] }, { title: 'Permission', fields: ['permission_status', 'permission_notes'] },
       { title: 'Results obtained elsewhere', fields: ['external_results', 'notes'] }],
     labels: { origin: 'Developed, adopted or adapted', source: 'Source (for adopted or adapted instruments)', external_results: 'Externally obtained results (e.g. reliability reported by a statistician)' },
+  },
+  instrument_validations: {
+    sections: [
+      { title: 'Instrument', fields: ['year', 'instrument', 'acronym', 'developer', 'construct', 'language', 'items_count', 'response_format'] },
+      { title: 'Validation', fields: ['validation_types', 'role', 'requested_by', 'status', 'start_date', 'end_date', 'project_id', 'instrument_id'] },
+      { title: 'Sample and results (as reported)', fields: ['sample_size', 'population', 'methods', 'reliability', 'validity_evidence', 'outcome'] },
+      { title: 'Output', fields: ['output', 'notes'] },
+    ],
+    labels: { year: 'Year (filed under)', instrument: 'Instrument name', acronym: 'Acronym or short name', developer: 'Original developer / author', construct: 'Construct measured',
+      items_count: 'Number of items', response_format: 'Response format', validation_types: 'Validation done', role: 'My role', requested_by: 'Requested by / for',
+      project_id: 'Research project', instrument_id: 'Instrument in the development lab', sample_size: 'Sample size (N)', population: 'Population / participants',
+      methods: 'Methods and analyses', reliability: 'Reliability', validity_evidence: 'Validity evidence', outcome: 'Outcome / decision', start_date: 'Started', end_date: 'Completed',
+      output: 'Report or publication', notes: 'Notes' },
+    hints: { year: 'The year tab this validation is filed under.', validation_types: 'Separate with semicolons; each shows as a tag.',
+      reliability: 'As reported, e.g. α = .91; ω = .92; test–retest r = .84. SYNCHRONIA does not compute statistics.' },
+    placeholders: { validation_types: 'Translation; Content validity; EFA; CFA; Internal consistency', response_format: '5-point Likert (1 = Strongly disagree … 5 = Strongly agree)',
+      methods: 'e.g. CVI with 5 experts; EFA (PAF, oblimin); CFA (WLSMV)', validity_evidence: 'e.g. S-CVI/Ave = .94; CFI = .95, RMSEA = .05; convergent r = .62 with …' },
   },
   instrument_reviews: {
     sections: [{ title: 'Expert review', fields: ['instrument_id', 'version_id', 'validator', 'credentials', 'review_date', 'recommendation', 'rating', 'comments', 'addressed'] }],

@@ -8,6 +8,7 @@ export function researchRouter(db, { pdfRenderer } = {}) {
   const opts = { pdfRenderer };
 
   r.get('/overview', (req, res) => res.json(s.overview(db, u(req), { archived: req.query.archived === '1' })));
+  r.get('/stats', (req, res) => res.json(s.researchStats(db, u(req), req.query)));
   r.get('/settings', (req, res) => res.json(s.getSettings(db, u(req))));
   r.put('/settings/stages', (req, res) => res.json(s.saveStages(db, u(req), req.body?.stages ?? null)));
 
@@ -30,6 +31,10 @@ export function researchRouter(db, { pdfRenderer } = {}) {
     const c = s.citations(db, u(req), req.query);
     res.set('Content-Disposition', `attachment; filename="references.${c.ext}"`).type(c.mime).send(c.body);
   });
+  r.get('/literature/matrix', (req, res) => res.json({ columns: s.matrixColumns(db, u(req)), builtins: s.MATRIX_BUILTINS }));
+  r.put('/literature/matrix', (req, res) => res.json(s.saveMatrixColumns(db, u(req), req.body?.columns ?? null)));
+  r.get('/validations', (req, res) => res.json(s.validationRegister(db, u(req), req.query)));
+  r.post('/validations/export', async (req, res) => res.status(201).json(await x.exportValidations(db, u(req), req.body || {}, opts)));
   r.post('/literature/matrix/export', async (req, res) => res.status(201).json(await x.exportMatrix(db, u(req), req.body || {}, opts)));
 
   r.post('/instruments', (req, res) => res.status(201).json(s.createInstrument(db, u(req), req.body || {})));

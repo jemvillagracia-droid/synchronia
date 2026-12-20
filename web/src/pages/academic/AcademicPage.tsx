@@ -178,7 +178,7 @@ export function AcademicPage() {
     <div className="page page-tabs">
       <div className="page-head">
         <div>
-          <div className="crumb"><span className="bar" /><span className="label">Academic Operations · Academic Workspace</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Teaching · Academic Workspace</span></div>
           <h1 className="display">Academic Workspace</h1>
           <div className="sub">Teaching, extension and faculty development. Research has its own workspace.</div>
         </div>

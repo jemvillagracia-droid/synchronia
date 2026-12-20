@@ -8,7 +8,7 @@ import { buildDocument, pageGeometry, saveReport } from '../academic/docs.js';
 import { letterheadFor } from '../academic/institution.js';
 import { loadImage } from '../docimages.js';
 import { toDocxChildren, toHtmlPage, heading, para, tableOf, bullets, plainText } from '../richdoc.js';
-import { apaParts, apa, documentView, instrumentWorkspace, literatureList, owned, projectWorkspace, stages, stageLabel, KIND_LABEL } from './service.js';
+import { apaParts, apa, documentView, instrumentWorkspace, literatureList, matrixValue, owned, projectWorkspace, stages, stageLabel, validationRegister, KIND_LABEL } from './service.js';
 
 const parse = (j, d) => { try { return j ? JSON.parse(j) : d; } catch { return d; } };
 const human = (s) => (s ? String(s).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : '');
@@ -52,26 +52,68 @@ export async function exportDocument(db, userId, id, format, opts) {
   return render(db, userId, { doc: { type: 'doc', content }, title: d.title, format, type: `research_${d.kind}`, fileStem: `${KIND_LABEL[d.kind]}_${d.title}`, ...opts });
 }
 
-/** Literature review matrix (Word or spreadsheet). */
-export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx' } = {}, opts = {}) {
-  const items = literatureList(db, userId, { project_id: projectId, all: true }).items;
+/** Literature review matrix (Word or spreadsheet): one row per source, one column per field shown in the matrix, in
+ *  the order chosen there, with the coding status of each source. */
+const CODING = { not_started: 'Not started', in_progress: 'In progress', fully_coded: 'Fully coded' };
+export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx', status, year } = {}, opts = {}) {
+  const list = literatureList(db, userId, { project_id: projectId, year, all: true });
+  const items = status && CODING[status] ? list.items.filter((l) => l.coding === status) : list.items;
+  const shown = list.columns.filter((c) => c.visible);
   const project = projectId ? owned(db, userId, 'research_projects', projectId, 'Research project') : null;
-  const title = `Literature Review Matrix${project ? ` — ${project.title}` : ''}`;
+  const title = `Literature Review Matrix${project ? ` — ${project.title}` : ''}${year ? ` (${year})` : ''}`;
+  const value = (l, c) => { const v = matrixValue(l, c); return c.list ? v.split(/\s*(?:;|\n)\s*/).filter(Boolean).join('\n') : v; };
   if (format === 'xlsx') {
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Matrix');
-    ws.columns = [['Reference (APA 7)', 50], ['Year', 8], ['Theme', 18], ['Objectives', 30], ['Methodology', 30], ['Major findings', 40], ['Limitations', 30], ['Relevance to my research', 40], ['Notes', 30], ['DOI / link', 30]]
+    ws.columns = [['Reference (APA 7)', 50], ['Year', 8], ...shown.map((c) => [c.label, c.key === 'findings' ? 40 : 30]), ['Coding status', 14], ['DOI / link', 30]]
       .map(([header, width]) => ({ header, width }));
     ws.getRow(1).font = { bold: true };
-    for (const l of items) ws.addRow([apa(l), l.year, l.theme, l.objectives, l.methodology, l.findings, l.limitations, l.relevance, l.notes, l.doi ? `https://doi.org/${l.doi}` : l.url]);
+    for (const l of items) ws.addRow([apa(l), l.year, ...shown.map((c) => value(l, c)), CODING[l.coding], l.doi ? `https://doi.org/${l.doi}` : l.url]);
     ws.eachRow((r) => { r.alignment = { vertical: 'top', wrapText: true }; });
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.views = [{ state: 'frozen', ySplit: 1, xSplit: 1 }];
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
     return saveReport(db, userId, { type: 'research_literature_matrix', title, buffer, format: 'xlsx', fileStem: title, expect: [] });
   }
-  const doc = { type: 'doc', content: [heading(title, 1, 'center'), para(`${items.length} source${items.length === 1 ? '' : 's'}`, { align: 'center' }),
-    tableOf([cols(['Source', 'Objectives', 'Methodology', 'Major findings', 'Limitations', 'Relevance'], [26, 14, 14, 18, 14, 14]), ...items.map((l) => [apa(l), l.objectives || '', l.methodology || '', l.findings || '', l.limitations || '', l.relevance || ''])])] };
+  const rest = Math.floor(74 / Math.max(1, shown.length));
+  const done = items.filter((l) => l.coding === 'fully_coded').length;
+  const doc = { type: 'doc', content: [heading(title, 1, 'center'), para(`${items.length} source${items.length === 1 ? '' : 's'} · ${done} fully coded`, { align: 'center' }),
+    tableOf([cols(['Source', ...shown.map((c) => c.label)], [26, ...shown.map(() => rest)]), ...items.map((l) => [apa(l), ...shown.map((c) => value(l, c))])])] };
   return render(db, userId, { doc, title, format, landscape: true, type: 'research_literature_matrix', fileStem: title, ...opts });
+}
+
+/** Instrument validation register of one year (or every year): a table per year for records management. */
+const ROLE = { lead_psychometrician: 'Lead psychometrician', co_validator: 'Co-validator', expert_validator: 'Expert validator', statistician: 'Statistician', translator: 'Translator', adviser: 'Adviser', other: 'Other' };
+export async function exportValidations(db, userId, { year, format = 'xlsx' } = {}, opts = {}) {
+  const reg = validationRegister(db, userId, { year });
+  const title = `Instrument Validation Register${reg.year ? ` — ${reg.year}` : ''}`;
+  const byYear = new Map(); for (const v of reg.items) { if (!byYear.has(v.year)) byYear.set(v.year, []); byYear.get(v.year).push(v); }
+  if (!byYear.size) byYear.set(reg.year || new Date().getFullYear(), []);
+  const sample = (v) => [v.sample_size != null ? `N = ${v.sample_size}` : '', v.population || ''].filter(Boolean).join(', ');
+  const name = (v) => `${v.instrument}${v.acronym ? ` (${v.acronym})` : ''}`;
+  const period = (v) => [v.start_date, v.end_date].filter(Boolean).join(' to ');
+  if (format === 'xlsx') {
+    const wb = new ExcelJS.Workbook();
+    for (const [y, rows] of byYear) {
+      const ws = wb.addWorksheet(String(y));
+      ws.columns = [['No.', 6], ['Instrument', 36], ['Developer / author', 26], ['Construct', 24], ['Language', 12], ['Items', 8], ['Validation done', 30], ['My role', 18],
+        ['Requested by / for', 24], ['Sample', 26], ['Methods', 30], ['Reliability', 26], ['Validity evidence', 30], ['Outcome', 26], ['Status', 12], ['Period', 22], ['Report or publication', 30], ['Notes', 30]]
+        .map(([header, width]) => ({ header, width }));
+      ws.getRow(1).font = { bold: true };
+      rows.forEach((v, i) => ws.addRow([i + 1, name(v), v.developer, v.construct, v.language, v.items_count, v.validation_types, ROLE[v.role] || '', v.requested_by, sample(v), v.methods, v.reliability, v.validity_evidence, v.outcome, human(v.status), period(v), v.output, v.notes]));
+      ws.eachRow((r) => { r.alignment = { vertical: 'top', wrapText: true }; });
+      ws.views = [{ state: 'frozen', ySplit: 1, xSplit: 2 }];
+    }
+    const buffer = Buffer.from(await wb.xlsx.writeBuffer());
+    return saveReport(db, userId, { type: 'research_validation_register', title, buffer, format: 'xlsx', fileStem: title.replace(' — ', '_'), expect: [] });
+  }
+  const content = [heading(title, 1, 'center'), para(`${reg.items.length} instrument validation${reg.items.length === 1 ? '' : 's'}. Results are recorded as reported.`, { align: 'center' })];
+  for (const [y, rows] of byYear) {
+    content.push(heading(String(y), 2));
+    content.push(rows.length ? tableOf([cols(['No.', 'Instrument', 'Construct', 'Validation done', 'My role', 'Sample', 'Reliability and validity', 'Status'], [5, 20, 12, 15, 10, 12, 18, 8]),
+      ...rows.map((v, i) => [String(i + 1), `${name(v)}${v.developer ? `\n${v.developer}` : ''}`, v.construct || '', v.validation_types || '', ROLE[v.role] || '', sample(v), [v.reliability, v.validity_evidence].filter(Boolean).join('\n'), human(v.status)])])
+      : para('No validations recorded for this year.'));
+  }
+  return render(db, userId, { doc: { type: 'doc', content }, title, format, landscape: true, type: 'research_validation_register', fileStem: title.replace(' — ', '_'), ...opts });
 }
 
 /** Instrument with its items, scoring, and the record of its development and validation. */

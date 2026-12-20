@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BrandMark, Icon } from './Icon';
 import { useApp } from './AppContext';
-import { NAV, isActive, navCode } from '../lib/nav';
+import { NAV, isActive, navCode, activeSub } from '../lib/nav';
 import { setNotificationPrefs } from '../lib/timer';
 import { decodeHeading } from '../lib/decode';
 import { prepareAlarm } from '../lib/alarm';
@@ -65,9 +65,22 @@ function Sidebar({ collapsed, mobileOpen, onToggle, onNavigate }: { collapsed: b
                 return <button key={it.id} type="button" className="nav-item" onClick={() => { onNavigate(); openCapture(); }} title={collapsed ? `${it.label} (C)` : undefined} aria-label={it.label}>{inner}</button>;
               }
               const active = isActive(it, loc.pathname, loc.search);
-              return (
-                <Link key={it.id} to={it.to} className={`nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined}
+              const sub = activeSub(it, loc.pathname, loc.search);
+              const link = (
+                <Link key={it.id} to={it.to} className={`nav-item ${active ? 'active' : ''}`} aria-current={active && !it.subs ? 'page' : undefined}
                   onClick={onNavigate} title={collapsed ? it.label : undefined} aria-label={it.label}>{inner}</Link>
+              );
+              if (!it.subs) return link;
+              return (
+                <div key={it.id} className="nav-parent">
+                  {link}
+                  <ul className="nav-subs" aria-label={`${it.label} sections`}>
+                    {it.subs.map((s, i) => (
+                      <li key={s.tab}><Link to={`${it.to}?tab=${s.tab}`} className={`nav-sub ${sub === s.tab ? 'active' : ''}`} aria-current={sub === s.tab ? 'page' : undefined} onClick={onNavigate}>
+                        <span className="code">{navCode[it.id]}.{i + 1}</span><span className="txt">{s.label}</span></Link></li>
+                    ))}
+                  </ul>
+                </div>
               );
             })}
           </div>
@@ -234,8 +247,13 @@ export function Shell({ children }: { children: ReactNode }) {
       if (!r) return;
       const drafts = await listDrafts();
       const open = (d: (typeof drafts)[number]) => () => { if (d.key === 'gestalt') openCapture(); else if (d.type && d.id) openRecord(d.type, d.id); else if (d.type) openNew(d.type); };
-      toast(`SYNCHRONIA recovered from a crash. Everything you saved is safe.${drafts.length ? ` Unsaved text was kept: ${drafts.slice(0, 2).map((d) => d.label).join(', ')}${drafts.length > 2 ? ` and ${drafts.length - 2} more` : ''}.` : ''}`,
-        'info', drafts.slice(0, 2).map((d) => ({ label: `Open ${d.label}`, run: open(d) })));
+      const kept = drafts.length ? ` Unsaved text was kept: ${drafts.slice(0, 2).map((d) => d.label).join(', ')}${drafts.length > 2 ? ` and ${drafts.length - 2} more` : ''}.` : '';
+      const actions = drafts.slice(0, 2).map((d) => ({ label: `Open ${d.label}`, run: open(d) }));
+      // A repeat within a minute is said plainly: the window is still crashing, and System Check keeps the record.
+      if ((r.count ?? 1) > 1) {
+        toast(`SYNCHRONIA is still crashing: the window crashed ${r.count} times in the last minute and was recovered each time. Everything you saved is safe.${kept} If it keeps happening, open System Check.`,
+          'error', [...actions.slice(0, 1), { label: 'Open System Check', run: () => navigateTo('/system-check') }]);
+      } else toast(`SYNCHRONIA recovered from a crash. Everything you saved is safe.${kept}`, 'info', actions);
     }).catch(() => {});
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [contextOpen, setContextOpen] = useState(false);

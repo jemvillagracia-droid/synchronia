@@ -293,6 +293,91 @@ export function overview(db, userId, { archived = false } = {}) {
   };
 }
 
+// ── Research statistics (the dashboard) ──────────────────
+// Counts only, straight from the records: nothing is estimated. "Per year" uses each record's own date (a project's
+// start date, a publication's date, a presentation's date, a validation's filing year); undated records are counted
+// in the totals and reported as undated rather than guessed into a year.
+export function researchStats(db, userId, { years: span = 6 } = {}) {
+  const thisYear = new Date().getFullYear();
+  const years = Array.from({ length: Math.max(1, Math.min(12, Number(span) || 6)) }, (_, i) => thisYear - i);
+  const one = (sql, ...a) => db.prepare(sql).get(userId, ...a);
+  const all = (sql, ...a) => db.prepare(sql).all(userId, ...a);
+  const byYear = (rows) => { const m = Object.fromEntries(years.map((y) => [y, 0])); let undated = 0; let earlier = 0;
+    for (const r of rows) { const y = Number(String(r.y || '').slice(0, 4)); if (!y) undated += r.n; else if (y in m) m[y] += r.n; else if (y < years[years.length - 1]) earlier += r.n; }
+    return { per_year: years.map((y) => ({ year: y, count: m[y] })), undated, earlier }; };
+  const counted = (rows) => Object.fromEntries(rows.map((r) => [r.k ?? 'none', r.n]));
+
+  const list = stages(db, userId);
+  const stageRows = all("SELECT stage AS k, COUNT(*) n FROM research_projects WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS NULL GROUP BY stage");
+  const sc = counted(stageRows);
+  const projectsTotal = stageRows.reduce((a, r) => a + r.n, 0);
+  const projects = {
+    total: projectsTotal,
+    active: projectsTotal - ['idea', 'question', 'completed', 'discontinued'].reduce((a, k) => a + (sc[k] || 0), 0),
+    in_development: (sc.idea || 0) + (sc.question || 0), completed: sc.completed || 0, discontinued: sc.discontinued || 0,
+    archived: one('SELECT COUNT(*) n FROM research_projects WHERE user_id = ? AND deleted_at IS NULL AND archived_at IS NOT NULL').n,
+    by_stage: list.map((st) => ({ key: st.key, label: st.label, count: sc[st.key] || 0 })),
+    started: byYear(all("SELECT substr(start_date, 1, 4) y, COUNT(*) n FROM research_projects WHERE user_id = ? AND deleted_at IS NULL GROUP BY y")),
+  };
+  const pubs = {
+    total: one('SELECT COUNT(*) n FROM publications WHERE user_id = ? AND deleted_at IS NULL').n,
+    published: one("SELECT COUNT(*) n FROM publications WHERE user_id = ? AND deleted_at IS NULL AND status = 'published'").n,
+    ...byYear(all("SELECT substr(publication_date, 1, 4) y, COUNT(*) n FROM publications WHERE user_id = ? AND deleted_at IS NULL GROUP BY y")),
+  };
+  const pres = {
+    total: one('SELECT COUNT(*) n FROM conference_presentations WHERE user_id = ? AND deleted_at IS NULL').n,
+    ...byYear(all("SELECT substr(presentation_date, 1, 4) y, COUNT(*) n FROM conference_presentations WHERE user_id = ? AND deleted_at IS NULL GROUP BY y")),
+  };
+  const subStatus = counted(all('SELECT status AS k, COUNT(*) n FROM research_submissions WHERE user_id = ? AND deleted_at IS NULL GROUP BY status'));
+  const SUB = [['planned', 'Planned'], ['in_preparation', 'In preparation'], ['submitted', 'Submitted'], ['under_review', 'Under review'], ['revision_required', 'Revision required'],
+    ['accepted', 'Accepted'], ['published', 'Published'], ['presented', 'Presented'], ['rejected', 'Rejected'], ['withdrawn', 'Withdrawn']];
+  const decided = ['accepted', 'published', 'presented', 'rejected'].reduce((a, k) => a + (subStatus[k] || 0), 0);
+  const accepted = ['accepted', 'published', 'presented'].reduce((a, k) => a + (subStatus[k] || 0), 0);
+  const submissions = { total: Object.values(subStatus).reduce((a, n) => a + n, 0), by_status: SUB.map(([k, label]) => ({ key: k, label, count: subStatus[k] || 0 })),
+    decided, accepted, in_review: (subStatus.submitted || 0) + (subStatus.under_review || 0) + (subStatus.revision_required || 0) };
+
+  const cols = matrixColumns(db, userId);
+  const lit = { total: 0, fully_coded: 0, in_progress: 0, not_started: 0 };
+  for (const r of db.prepare('SELECT * FROM literature WHERE user_id = ? AND deleted_at IS NULL').iterate(userId)) { lit.total++; lit[codingStatus(r, cols)]++; }
+  lit.themes = all("SELECT theme AS k, COUNT(*) n FROM literature WHERE user_id = ? AND deleted_at IS NULL AND theme IS NOT NULL AND theme <> '' GROUP BY theme ORDER BY n DESC, theme LIMIT 6").map((r) => ({ label: r.k, count: r.n }));
+
+  const vRows = all('SELECT year, status, role, validation_types, sample_size FROM instrument_validations WHERE user_id = ? AND deleted_at IS NULL');
+  const types = new Map(); const roles = new Map();
+  for (const v of vRows) {
+    for (const t of String(v.validation_types || '').split(/\s*(?:;|\n)\s*/).map((x) => x.trim()).filter(Boolean)) { const k = t.toLowerCase(); const e = types.get(k) || { label: t, count: 0 }; e.count++; types.set(k, e); }
+    if (v.role) roles.set(v.role, (roles.get(v.role) || 0) + 1);
+  }
+  const ROLE = { lead_psychometrician: 'Lead psychometrician', co_validator: 'Co-validator', expert_validator: 'Expert validator', statistician: 'Statistician', translator: 'Translator', adviser: 'Adviser', other: 'Other' };
+  const validations = {
+    total: vRows.length, completed: vRows.filter((v) => v.status === 'completed').length, ongoing: vRows.filter((v) => ['planned', 'ongoing'].includes(v.status)).length,
+    participants: vRows.reduce((a, v) => a + (v.sample_size || 0), 0),
+    ...byYear(Object.entries(vRows.reduce((m, v) => { m[v.year] = (m[v.year] || 0) + 1; return m; }, {})).map(([y, n]) => ({ y, n }))),
+    by_type: [...types.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 8),
+    by_role: [...roles.entries()].map(([k, n]) => ({ key: k, label: ROLE[k] || k, count: n })).sort((a, b) => b.count - a.count),
+    lab: counted(all('SELECT stage AS k, COUNT(*) n FROM research_instruments WHERE user_id = ? AND deleted_at IS NULL GROUP BY stage')),
+  };
+  const docStatus = counted(all('SELECT status AS k, COUNT(*) n FROM research_documents WHERE user_id = ? AND deleted_at IS NULL GROUP BY status'));
+  const manuscripts = { total: Object.values(docStatus).reduce((a, n) => a + n, 0),
+    by_status: [['drafting', 'Drafting'], ['for_review', 'For review'], ['revising', 'Revising'], ['final', 'Final']].map(([k, label]) => ({ key: k, label, count: docStatus[k] || 0 })) };
+  const today = new Date().toISOString().slice(0, 10); const soon = new Date(Date.now() + 60 * 86400e3).toISOString().slice(0, 10);
+  const ethics = {
+    approved: one("SELECT COUNT(*) n FROM ethics_reviews WHERE user_id = ? AND deleted_at IS NULL AND status IN ('approved','approved_with_conditions','exempt')").n,
+    pending: one("SELECT COUNT(*) n FROM ethics_reviews WHERE user_id = ? AND deleted_at IS NULL AND status IN ('preparing','submitted','under_review','revisions_required')").n,
+    expiring: one("SELECT COUNT(*) n FROM ethics_reviews WHERE user_id = ? AND deleted_at IS NULL AND status IN ('approved','approved_with_conditions') AND expiry_date IS NOT NULL AND expiry_date >= ? AND expiry_date <= ?", today, soon).n,
+  };
+  const funding = {
+    applications: one("SELECT COUNT(*) n FROM research_funding WHERE user_id = ? AND deleted_at IS NULL").n,
+    awarded: one("SELECT COUNT(*) n FROM research_funding WHERE user_id = ? AND deleted_at IS NULL AND award_status = 'awarded'").n,
+    amounts: all("SELECT COALESCE(NULLIF(TRIM(currency), ''), 'PHP') AS k, SUM(amount) n FROM research_funding WHERE user_id = ? AND deleted_at IS NULL AND award_status = 'awarded' AND amount IS NOT NULL GROUP BY k ORDER BY n DESC").map((r) => ({ currency: r.k, amount: r.n })),
+  };
+  const ty = (o) => o.per_year[0].count; const ly = (o) => o.per_year[1]?.count ?? 0;
+  return {
+    year: thisYear, years, projects, publications: pubs, presentations: pres, submissions, literature: lit, validations, manuscripts, ethics, funding,
+    this_year: { projects_started: ty(projects.started), publications: ty(pubs), presentations: ty(pres), validations: ty(validations) },
+    last_year: { projects_started: ly(projects.started), publications: ly(pubs), presentations: ly(pres), validations: ly(validations) },
+  };
+}
+
 export function projectWorkspace(db, userId, id) {
   const p = owned(db, userId, 'research_projects', id, 'Research project');
   const list = stages(db, userId);
@@ -371,18 +456,96 @@ export function linkLiterature(db, userId, projectId, litId, link = true) {
   return { ok: true };
 }
 
-export function literatureList(db, userId, { project_id: projectId, q, theme, all = false } = {}) {
+// ── Literature matrix ─────────────────────────────────────
+// The matrix shows one column per field. Built-in fields come from the literature record; the user can show, hide
+// and reorder them and add fields of their own (values kept per source in custom_json). A source is "fully coded"
+// when every shown field has something in it, "in progress" when some do, "not started" when none do.
+export const MATRIX_BUILTINS = [
+  { key: 'sample', label: 'Sample' }, { key: 'design', label: 'Design' }, { key: 'measures', label: 'Measures', list: true },
+  { key: 'findings', label: 'Key findings' }, { key: 'objectives', label: 'Objectives' }, { key: 'methodology', label: 'Methodology' },
+  { key: 'limitations', label: 'Limitations' }, { key: 'relevance', label: 'Relevance to my research' }, { key: 'theme', label: 'Theme' },
+  { key: 'notes', label: 'Notes' },
+];
+const MATRIX_DEFAULT = ['sample', 'design', 'measures', 'findings', 'limitations', 'relevance'];
+export function matrixColumns(db, userId) {
+  const saved = parse(settingsRow(db, userId).matrix_json, null);
+  if (!Array.isArray(saved)) return MATRIX_BUILTINS.map((b) => ({ ...b, custom: false, visible: MATRIX_DEFAULT.includes(b.key) }))
+    .sort((a, b) => (b.visible - a.visible) || (MATRIX_DEFAULT.indexOf(a.key) - MATRIX_DEFAULT.indexOf(b.key)));
+  const out = saved.filter((c) => c && (c.custom || MATRIX_BUILTINS.some((b) => b.key === c.key)))
+    .map((c) => { const b = MATRIX_BUILTINS.find((x) => x.key === c.key); return { key: c.key, label: c.custom ? c.label : (c.label || b.label), list: !!(b ? b.list : c.list), custom: !!c.custom, visible: c.visible !== false }; });
+  for (const b of MATRIX_BUILTINS) if (!out.some((c) => c.key === b.key)) out.push({ ...b, list: !!b.list, custom: false, visible: false });
+  return out;
+}
+/** Save the matrix fields: [{ key?, label, visible, custom?, list? }]. New custom fields get a key from their name. */
+export function saveMatrixColumns(db, userId, list) {
+  if (list === null) {
+    db.prepare("INSERT INTO research_settings (user_id, matrix_json) VALUES (?, NULL) ON CONFLICT(user_id) DO UPDATE SET matrix_json = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')").run(userId);
+    return { columns: matrixColumns(db, userId) };
+  }
+  if (!Array.isArray(list) || list.length > 40) throw new HttpError(422, 'Give at most 40 fields.');
+  const seen = new Set(); const clean = [];
+  for (const [i, c] of list.entries()) {
+    const label = String(c?.label || '').trim().slice(0, 60);
+    if (c?.custom) {
+      if (!label) throw new HttpError(422, `Field ${i + 1} needs a name.`);
+      let key = /^c_[a-z0-9_]{1,40}$/.test(String(c.key || '')) ? c.key : `c_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 36) || i}`;
+      while (seen.has(key)) key = `${key}_${i}`;
+      seen.add(key); clean.push({ key, label, custom: true, list: !!c.list, visible: c.visible !== false });
+    } else {
+      const b = MATRIX_BUILTINS.find((x) => x.key === c?.key); if (!b || seen.has(b.key)) continue;
+      seen.add(b.key); clean.push({ key: b.key, label: label || b.label, custom: false, visible: c.visible !== false });
+    }
+  }
+  if (!clean.some((c) => c.visible)) throw new HttpError(422, 'Show at least one field.');
+  db.prepare("INSERT INTO research_settings (user_id, matrix_json) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET matrix_json = excluded.matrix_json, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')").run(userId, JSON.stringify(clean));
+  audit(db, userId, 'research_settings', null, 'settings', 'Changed the literature matrix fields');
+  return { columns: matrixColumns(db, userId) };
+}
+/** The value of one matrix field for a source (custom fields come from custom_json). */
+export const matrixValue = (l, c) => {
+  if (!c.custom) return l[c.key] == null ? '' : String(l[c.key]);
+  const o = typeof l.custom_json === 'string' ? parse(l.custom_json, {}) : (l.custom_json || {});
+  return o && o[c.key] != null ? String(o[c.key]) : '';
+};
+export function codingStatus(l, columns) {
+  const shown = columns.filter((c) => c.visible);
+  const filled = shown.filter((c) => matrixValue(l, c).trim()).length;
+  return filled === 0 ? 'not_started' : filled === shown.length ? 'fully_coded' : 'in_progress';
+}
+
+// ── Instrument validation register ────────────────────────
+/** Validations filed by year: the years that have any (with counts, the current year always listed) and the
+ *  validations of one year (or all years). */
+export function validationRegister(db, userId, { year } = {}) {
+  const counts = db.prepare('SELECT year, COUNT(*) n FROM instrument_validations WHERE user_id = ? AND deleted_at IS NULL GROUP BY year ORDER BY year DESC').all(userId);
+  const thisYear = new Date().getFullYear();
+  if (!counts.some((c) => c.year === thisYear)) counts.push({ year: thisYear, n: 0 });
+  counts.sort((a, b) => b.year - a.year);
+  const y = year === undefined || year === '' || year === 'all' ? null : Number(year);
+  if (y !== null && !Number.isInteger(y)) throw new HttpError(422, 'Choose a year.');
+  const items = db.prepare(`SELECT v.*, p.title AS project_title, i.title AS lab_title FROM instrument_validations v
+    LEFT JOIN research_projects p ON p.id = v.project_id AND p.deleted_at IS NULL
+    LEFT JOIN research_instruments i ON i.id = v.instrument_id AND i.deleted_at IS NULL
+    WHERE v.user_id = ? AND v.deleted_at IS NULL${y !== null ? ' AND v.year = ?' : ''}
+    ORDER BY v.year DESC, COALESCE(v.end_date, v.start_date, '') DESC, v.instrument COLLATE NOCASE`).all(...(y !== null ? [userId, y] : [userId]));
+  return { years: counts.map((c) => ({ year: c.year, count: c.n })), total: counts.reduce((a, c) => a + c.n, 0), year: y, items };
+}
+
+export function literatureList(db, userId, { project_id: projectId, q, theme, year, all = false } = {}) {
   const where = ['l.user_id = ?', 'l.deleted_at IS NULL'];
   const args = [userId];
   if (projectId) { where.push('l.id IN (SELECT literature_id FROM research_project_literature WHERE project_id = ?)'); args.push(Number(projectId)); }
   if (theme) { where.push('l.theme = ?'); args.push(String(theme)); }
-  if (q) { where.push("(l.title LIKE ? OR l.authors LIKE ? OR l.tags LIKE ? OR l.source LIKE ? OR l.findings LIKE ? OR l.relevance LIKE ?)"); const like = `%${String(q).slice(0, 100)}%`; args.push(like, like, like, like, like, like); }
+  if (year) { where.push('l.year = ?'); args.push(String(year).slice(0, 20)); }
+  if (q) { where.push("(l.title LIKE ? OR l.authors LIKE ? OR l.tags LIKE ? OR l.source LIKE ? OR l.findings LIKE ? OR l.relevance LIKE ? OR l.measures LIKE ? OR l.sample LIKE ?)"); const like = `%${String(q).slice(0, 100)}%`; args.push(like, like, like, like, like, like, like, like); }
   const rows = db.prepare(`SELECT l.*, (SELECT group_concat(project_id) FROM research_project_literature WHERE literature_id = l.id) AS project_ids
     FROM literature l WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.year, '0') DESC, l.title${all ? '' : ' LIMIT 1000'}`).all(...args);
   const total = all || rows.length < 1000 ? rows.length : db.prepare(`SELECT COUNT(*) n FROM literature l WHERE ${where.join(' AND ')}`).get(...args).n;
+  const columns = matrixColumns(db, userId);
   return {
-    total,
-    items: rows.map((r) => ({ ...r, project_ids: r.project_ids ? String(r.project_ids).split(',').map(Number) : [], apa: apa(r) })),
+    total, columns,
+    items: rows.map((r) => ({ ...r, custom_json: parse(r.custom_json, {}), project_ids: r.project_ids ? String(r.project_ids).split(',').map(Number) : [], apa: apa(r), coding: codingStatus(r, columns) })),
+    years: db.prepare("SELECT DISTINCT year FROM literature WHERE user_id = ? AND deleted_at IS NULL AND year IS NOT NULL AND year <> '' ORDER BY year DESC").all(userId).map((r) => r.year),
     themes: db.prepare("SELECT DISTINCT theme FROM literature WHERE user_id = ? AND deleted_at IS NULL AND theme IS NOT NULL AND theme <> '' ORDER BY theme").all(userId).map((r) => r.theme),
   };
 }

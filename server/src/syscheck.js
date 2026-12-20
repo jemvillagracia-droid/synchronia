@@ -15,6 +15,24 @@ const ago = (ms) => { const n = (v, u) => `${v} ${u}${v === 1 ? '' : 's'} ago`; 
 const pl = (n, one, many = `${one}s`) => `${Number(n).toLocaleString('en')} ${n === 1 ? one : many}`;
 const PIC_RE = /^[0-9a-f]{32}\.(png|jpe?g|gif|webp|svg|bmp)$/i;
 
+/** Window crashes written by the desktop shell to logs/crashes.log ("<ISO time> window crashed (exit code 2)"), newest
+ *  last, from the last `days` days. Hangs that were reloaded count too. */
+export function readCrashes(dataDir, days = 7) {
+  if (!dataDir) return [];
+  let txt = ''; try { txt = fs.readFileSync(path.join(dataDir, 'logs', 'crashes.log'), 'utf8'); } catch { return []; }
+  const since = Date.now() - days * 86400e3; const out = [];
+  for (const line of txt.split('\n').slice(-500)) {
+    const m = /^(\S+) (.+)$/.exec(line.trim()); if (!m) continue;
+    const t = Date.parse(m[1]); if (!Number.isFinite(t) || t < since) continue;
+    out.push({ at: new Date(t).toISOString(), what: m[2].slice(0, 120) });
+  }
+  return out;
+}
+/** Plain words for a crash-log line: "window crashed (exit code 2)" → "the window crashed". */
+const crashWords = (what) => (/not responding/.test(what) ? 'the window stopped responding and was reloaded'
+  : /oom/.test(what) ? 'the window ran out of memory' : /killed/.test(what) ? 'the window was stopped by the computer'
+  : /launch-failed/.test(what) ? 'the window could not start' : 'the window crashed');
+
 /** Remembers the latest unexpected server errors (shown by the check; never sent anywhere). */
 export function noteError(health, req, err) {
   health.errors ||= [];
@@ -137,6 +155,15 @@ export function systemCheck(db, { dataDir = null, health = {} } = {}) {
   const recent = errs.filter((e) => Date.now() - Date.parse(e.at) < 24 * 3600e3);
   add('App', 'errors', 'Unexpected errors', recent.length ? 'warn' : 'ok',
     recent.length ? `${pl(recent.length, 'unexpected error')} since the app started; the latest: “${recent[recent.length - 1].message}” (${recent[recent.length - 1].where}). Your data is not affected; if it repeats, note what you were doing.` : 'None since the app started.');
+  const crashes = readCrashes(dataDir, 7);
+  if (!crashes.length) add('App', 'crashes', 'Window crashes', 'ok', 'None in the last 7 days.');
+  else {
+    const last = crashes[crashes.length - 1]; const today = crashes.filter((c) => Date.parse(c.at) >= new Date().setHours(0, 0, 0, 0)).length;
+    const still = crashes.length > 1;
+    add('App', 'crashes', 'Window crashes', still ? 'warn' : 'info',
+      `${still ? 'Still crashing: ' : ''}${pl(crashes.length, 'crash', 'crashes')} in the last 7 days${today ? ` (${today} today)` : ''}; the latest ${ago(Date.now() - Date.parse(last.at))}, when ${crashWords(last.what)}. `
+      + `SYNCHRONIA reloaded the window each time and your saved work is safe.${still ? ' If it keeps happening, restart the computer, install the newest SYNCHRONIA, and note what you were doing when it happened. The full list is in logs/crashes.log in the data folder.' : ''}`);
+  }
   if (health.restore) add('App', 'restore', 'Last restore', health.restore.ok === false ? 'fail' : 'info', health.restore.ok === false ? `A restore could not be applied: ${health.restore.error || 'unknown reason'}.` : `Restored from ${health.restore.file || 'a backup'} at the last start.`);
   if (health.pictures?.missing) add('App', 'pictures-start', 'Pictures at start', 'info', `${pl(health.pictures.missing, 'picture')} could not be found at start${health.pictures.restored ? `; ${health.pictures.restored} ${health.pictures.restored === 1 ? 'was' : 'were'} brought back from the backups` : ''}.`);
   const mem = process.memoryUsage().rss;

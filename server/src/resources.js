@@ -224,6 +224,19 @@ export const RESOURCES = {
       issue: text({ max: 40 }), pages: text({ max: 40 }), publisher: text(), doi: text(), url: text({ max: 2000 }),
       abstract: long(), objectives: long(), methodology: long(), findings: long(), limitations: long(), relevance: long(),
       citations: long(), notes: long(), theme: text(), tags: text({ max: 1000 }),
+      sample: long(), design: long(), measures: long(), custom_json: json(),
+    },
+  },
+  instrument_validations: {
+    table: 'instrument_validations', label: 'Instrument Validation', module: 'research', title: 'instrument', subtitle: ['year', 'validation_types'], date: 'end_date',
+    fields: {
+      year: int({ required: true, min: 1900, max: 2200 }), instrument: text({ required: true, max: 1000 }), acronym: text({ max: 60 }), developer: text({ max: 1000 }),
+      construct: text({ max: 1000 }), language: text({ max: 200 }), items_count: int({ min: 0, max: 100000 }), response_format: text(),
+      validation_types: text({ max: 1000 }),
+      role: oneOf(['lead_psychometrician', 'co_validator', 'expert_validator', 'statistician', 'translator', 'adviser', 'other']),
+      requested_by: text(), project_id: ref('research_projects'), instrument_id: ref('research_instruments'),
+      sample_size: int({ min: 0, max: 100000000 }), population: text({ max: 1000 }), methods: long(), reliability: long(), validity_evidence: long(),
+      outcome: long(), status: oneOf(['planned', 'ongoing', 'completed', 'discontinued']), start_date: date(), end_date: date(), output: long(), notes: long(),
     },
   },
   research_instruments: {
@@ -386,7 +399,7 @@ const SEARCH_JSON = { syllabi: ['content_json'], materials: ['content_json'], to
 for (const [k, fields] of Object.entries(SEARCH_JSON)) if (RESOURCES[k]) RESOURCES[k].searchJson = fields;
 RESOURCES.syllabi.searchRich = ['document_json'];
 // Research records link to their documents (Word, PDF, Google Drive) — opened in their own applications.
-for (const k of ['research_documents', 'literature', 'research_instruments', 'ethics_reviews', 'research_submissions']) RESOURCES[k].evidence = true;
+for (const k of ['research_documents', 'literature', 'research_instruments', 'instrument_validations', 'ethics_reviews', 'research_submissions']) RESOURCES[k].evidence = true;
 RESOURCES.research_sections.searchRich = ['body'];
 
 // Searchable text: every text field (secrets and JSON excluded).
