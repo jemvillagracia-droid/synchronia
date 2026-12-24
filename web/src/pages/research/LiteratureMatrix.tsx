@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { api, dataChanged, onDataChanged } from '../../lib/api';
 import { useApp } from '../../components/AppContext';
 import { Icon } from '../../components/Icon';
@@ -113,7 +114,7 @@ export function LiteratureMatrix() {
       {!d ? <div className="skeleton" style={{ height: 200 }} /> : total === 0 && !q && !theme && !year ? <div className="empty">No references yet. Add one, or add them from a project's Literature tab.</div>
         : rows.length === 0 ? <div className="empty">{status ? `No source is ${CODING[status].toLowerCase()}.` : 'No source matches. Clear the search or filters.'}</div> : (
         <div className="lm-wrap" ref={wrap} tabIndex={0} aria-label="Literature matrix">
-          <table className="lm">
+          <table className="lm lm-fixed" style={{ minWidth: 280 + 44 + shown.length * 210 + (shown.some((c) => c.key === 'reference') ? 130 : 0) }}>
             <thead><tr>
               <th className="lm-src" scope="col">Source</th>
               {shown.map((c, i) => <th key={c.key} scope="col" className={`lm-h lm-c${i % 4}${c.key === 'reference' ? ' lm-refh' : ''}`}>{c.key === 'reference' ? `Reference · ${styleName}` : c.label}</th>)}
@@ -207,31 +208,73 @@ function ReferenceListDialog({ styles, style, filters, count, onClose }: { style
 }
 
 /** One matrix cell: shows its text (or tags for list fields); click to edit in place. */
+const words = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+const LINE = 13 * 1.45; // .lm-text line height in px
+const CHIPS = 3;
+
+/**
+ * One matrix box. Every box has the same size, so rows line up however long the text is.
+ * Text that does not fit ends with "More · N words"; clicking opens a larger editor that floats
+ * over the matrix (the row never grows), holds the full text and scrolls.
+ */
 function Cell({ col, value, html, saved, tone, label, onSave }: { col: MatrixColumn; value: string; html?: string; saved?: boolean; tone: number; label: string; onSave: (v: string) => void }) {
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(value);
+  const [more, setMore] = useState(false);
+  const [box, setBox] = useState<React.CSSProperties | null>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
+  const td = useRef<HTMLTableCellElement>(null);
+  const body = useRef<HTMLSpanElement>(null);
   useEffect(() => { if (!edit) setV(value); }, [value, edit]);
-  // The editor grows with its text up to most of the window, then scrolls (literature text has no length limit).
-  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; const room = Math.max(160, window.innerHeight - t.getBoundingClientRect().top - 48); t.style.height = `${Math.min(Math.max(80, t.scrollHeight), Math.round(window.innerHeight * 0.6), Math.round(room))}px`; } }, [v, edit]);
-  const done = (keep: boolean) => { setEdit(false); if (keep) onSave(col.key === 'reference' ? v.replace(/\s+/g, ' ').trim() : v.replace(/\s+$/, '')); else setV(value); };
   const isRef = col.key === 'reference';
+  const items = col.list ? split(value) : [];
+  // Does the text run past five lines? (scrollHeight counts the hidden lines too.)
+  useLayoutEffect(() => {
+    const el = body.current;
+    setMore(col.list ? items.length > CHIPS || (!!el && el.scrollHeight > el.clientHeight + 1) : !!el && el.scrollHeight > LINE * 5 + 2);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+  // Place the editor over the box: wide enough to read, kept inside the window, opening upwards near the bottom.
+  const place = useCallback(() => {
+    const c = td.current; if (!c) return;
+    const r = c.getBoundingClientRect(); const W = Math.round(Math.max(r.width - 12, Math.min(560, innerWidth - 32)));
+    let left = r.left + 6; if (left + W > innerWidth - 16) left = Math.max(16, r.right - 6 - W);
+    const cap = Math.round(innerHeight * 0.6); const below = innerHeight - r.top - 6 - 16; const above = r.bottom - 6 - 16;
+    setBox(below >= Math.min(cap, 320) || below >= above
+      ? { left, top: Math.round(r.top + 6), width: W, maxHeight: Math.min(cap, Math.round(below)) }
+      : { left, bottom: Math.round(innerHeight - r.bottom + 6), width: W, maxHeight: Math.min(cap, Math.round(above)) });
+  }, []);
+  useLayoutEffect(() => {
+    if (!edit) { setBox(null); return; }
+    place(); addEventListener('resize', place); addEventListener('scroll', place, true);
+    return () => { removeEventListener('resize', place); removeEventListener('scroll', place, true); };
+  }, [edit, place]);
+  // The editor grows with its text, then scrolls (literature text has no length limit).
+  useLayoutEffect(() => {
+    const t = ta.current; if (!t || !box) return;
+    const cap = Number(box.maxHeight) - 26; t.style.height = 'auto'; t.style.height = `${Math.max(Math.min(160, cap), Math.min(t.scrollHeight + 2, cap))}px`;
+  }, [v, box]);
+  const done = (keep: boolean) => { setEdit(false); if (keep) onSave(isRef ? v.replace(/\s+/g, ' ').trim() : v.replace(/\s+$/, '')); else setV(value); };
+  const n = words(value);
   return (
-    <td className={`lm-cell lm-c${tone}${edit ? ' editing' : ''}${isRef ? ' lm-refcell' : ''}`}>
-      {edit ? (
-        <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label}
-          placeholder={col.list ? 'One per line' : isRef ? 'Leave empty to use the generated reference' : ''}
-          onChange={(e) => setV(e.target.value)} onBlur={() => done(true)} onPaste={(e) => cleanPaste(e, { list: col.list, oneLine: isRef })}
-          onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(true); } }} />
-      ) : (
-        <button className="lm-view" onClick={() => setEdit(true)} aria-label={`Edit ${label}`}>
-          {!value.trim() ? <span className="lm-empty">Add</span>
-            : col.list ? <span className="lm-chips">{split(value).map((x, i) => <span key={i} className="lm-chip">{x}</span>)}</span>
-            : html && !saved ? <span className="lm-text lm-ref" dangerouslySetInnerHTML={{ __html: html }} />
-            : <span className={`lm-text${isRef ? ' lm-ref' : ''}`}>{value}</span>}
+    <td ref={td} className={`lm-cell lm-c${tone}${edit ? ' editing' : ''}${isRef ? ' lm-refcell' : ''}`}>
+      <button className={`lm-view${more ? ' has-more' : ''}`} onClick={() => setEdit(true)} aria-label={`Edit ${label}`} aria-expanded={edit} tabIndex={edit ? -1 : 0}>
+        {!value.trim() ? <span className="lm-empty">Add</span>
+          : col.list ? <span ref={body} className="lm-chips">{items.slice(0, CHIPS).map((x, i) => <span key={i} className="lm-chip">{x}</span>)}</span>
+          : html && !saved ? <span ref={body} className="lm-text lm-ref" dangerouslySetInnerHTML={{ __html: html }} />
+          : <span ref={body} className={`lm-text${isRef ? ' lm-ref' : ''}`}>{value}</span>}
+        {(more || saved) && <span className="lm-foot">
           {saved && <span className="lm-saved">Saved by you</span>}
-        </button>
-      )}
+          {more && <span className="lm-more">{col.list && items.length > CHIPS ? `+${items.length - CHIPS} more` : `More · ${n.toLocaleString('en-US')} words`}</span>}
+        </span>}
+      </button>
+      {edit && box && createPortal(
+        <div className={`lm-editor lm-c${tone}`} style={box}>
+          <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label}
+            placeholder={col.list ? 'One per line' : isRef ? 'Leave empty to use the generated reference' : ''}
+            onChange={(e) => setV(e.target.value)} onBlur={() => done(true)} onPaste={(e) => cleanPaste(e, { list: col.list, oneLine: isRef })}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(true); } }} />
+          <div className="lm-editor-foot"><span>{col.label}</span><span className="num">{words(v).toLocaleString('en-US')} words · Click outside or Ctrl+Enter to save · Esc to cancel</span></div>
+        </div>, document.body)}
     </td>
   );
 }

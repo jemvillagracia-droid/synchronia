@@ -116,7 +116,11 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const savedDesign = (await api('GET', `/records/literature/${A.id}`)).body.design;
   ok(`A ${longText.length.toLocaleString('en-US')}-character paste into a cell is saved whole, nothing cut`, savedDesign === longText, String(savedDesign?.length));
   const box = await cell.boundingBox();
-  ok('The long cell wraps and keeps its column width (shows 6 lines, then …)', box && box.width < 340 && box.height < 260, JSON.stringify(box));
+  ok('The long cell wraps and keeps its column width (shows 4 lines, then More)', box && box.width < 340 && box.height < 260, JSON.stringify(box));
+  const boxes = await w.evaluate(() => { const v = [...document.querySelectorAll('.lm-cell:not(.lm-refcell) .lm-view')].map((e) => [Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]); return { n: v.length, sizes: [...new Set(v.map((x) => x.join('x')))] }; });
+  ok('Every matrix box has the same size, empty or full (the reference column is wider)', boxes.n > 6 && boxes.sizes.length === 1, JSON.stringify(boxes));
+  const moreTxt = await w.locator('.lm-view.has-more .lm-more').first().textContent().catch(() => '');
+  ok('A box with long text says there is more and how many words', /^More · [\d,]+ words$/.test(moreTxt || ''), moreTxt);
   await cell.locator('.lm-view').click();
   const ed = await w.locator('.lm-input').evaluate((t) => ({ h: t.clientHeight, sh: t.scrollHeight, vh: innerHeight }));
   ok('While editing, the long text scrolls inside the box instead of stretching the page', ed.h <= ed.vh * 0.6 + 2 && ed.sh > ed.h, JSON.stringify(ed));
