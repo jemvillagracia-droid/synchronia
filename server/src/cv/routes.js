@@ -131,7 +131,8 @@ export function cvRouter(db, { pdfRenderer } = {}) {
     const safe = (s) => String(s).normalize('NFKD').replace(/[^\w-]+/g, '').slice(0, 40);
     const tpl = safe(TEMPLATES[a.model.meta.template_key]?.name.replace(/ CV$/, '').replace(/-/g, '') || 'CV');
     const stamp = new Date().toISOString().slice(0, 10);
-    const fileName = `${safe(person)}_CV_${TYPE_LABEL[view.cv_type] || 'CV'}_${tpl}_v${view.version}${view.status === 'draft' ? '_DRAFT' : ''}_${stamp}.${fmt.ext}`;
+    // Without a name in the profile the file starts at "CV_" (not "CV_CV_").
+    const fileName = `${profile.full_name?.trim() ? `${safe(person)}_` : ''}CV_${TYPE_LABEL[view.cv_type] || 'CV'}_${tpl}_v${view.version}${view.status === 'draft' ? '_DRAFT' : ''}_${stamp}.${fmt.ext}`;
     const dir = path.join(DATA_DIR, 'exports');
     fs.mkdirSync(dir, { recursive: true });
     let rel = path.join('exports', fileName);

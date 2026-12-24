@@ -169,6 +169,15 @@ test('editing: overrides, manual and custom entries, ordering, headings and sett
   assert.equal((await call('DELETE', `/cv/${cvId}/entries/${portfolioEntry.id}`)).status, 409, 'portfolio entries are excluded, not deleted');
 });
 
+test('Without a name in the profile, a CV file name starts at "CV_" (not "CV_CV_")', async () => {
+  const before = (await call('GET', '/profile')).body;
+  assert.equal((await call('PUT', '/profile', { full_name: '' })).status < 400, true);
+  const x = await call('POST', `/cv/${cvId}/exports`, { format: 'docx' });
+  assert.equal(x.status, 201);
+  assert.match(x.body.file_name, /^CV_Academic_HarvardInspiredAcademic_v1_DRAFT_\d{4}-\d{2}-\d{2}\.docx$/);
+  assert.equal((await call('PUT', '/profile', { full_name: before.full_name })).status < 400, true);
+});
+
 test('DOCX export is a genuine Word document with native headings and bullets', async () => {
   const x = await call('POST', `/cv/${cvId}/exports`, { format: 'docx' });
   assert.equal(x.status, 201);

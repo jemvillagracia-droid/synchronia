@@ -8,7 +8,7 @@ const S = fs.mkdtempSync(path.join(require('os').tmpdir(), 'synchronia-xqa-')); 
   const api = (m, u, b) => w.evaluate(async ([m, u, b]) => { const r = await fetch('/api' + u, { method: m, headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1' }, body: b ? JSON.stringify(b) : undefined }); let j = null; try { j = await r.json(); } catch {} return { status: r.status, body: j }; }, [m, u, b]);
   const fetchFile = (u) => w.evaluate(async (u) => { const r = await fetch(u); const b = new Uint8Array(await r.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return { status: r.status, b64: btoa(s), type: r.headers.get('content-type') }; }, u);
   // realistic data with accents and non-English text
-  await api('PUT', '/profile', { full_name: 'María José Dela Cruz-Ñoño', designation: 'Assistant Professor II', institution: 'University of Rizal System' });
+  { const pr = await api('PUT', '/profile', { full_name: 'María José Dela Cruz-Ñoño', academic_designation: 'Assistant Professor II', current_institution: 'University of Rizal System' }); if (pr.status >= 400) console.log('seed profile', pr.status, JSON.stringify(pr.body).slice(0, 200)); }
   const P = async (t, b) => { const r = await api('POST', `/records/${t}`, b); if (r.status >= 400) console.log('seed', t, r.status, JSON.stringify(r.body).slice(0, 140)); return r.body?.id; };
   await P('education', { degree: 'Doctor of Philosophy in Educación', institution: 'Universidad de Señora — 日本語 Campus', start_date: '2015-06-01', end_date: '2020-03-31' });
   await P('employment', { position: 'Instructor I', institution: 'University of Rizal System', start_date: '2020-06-01', is_current: true });
