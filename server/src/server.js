@@ -15,7 +15,9 @@ export async function startServer({ port = 0, host = '127.0.0.1', accessToken = 
   const db = openDatabase(DB_PATH);
   const health = { integrity: integrity(db), restore, last_backup: null, pictures: healPictures(db, dataDir) };
   // The search index is kept up to date with every save; it is only rebuilt when it is missing or out of date.
-  health.search_index = ensureSearchIndex(db);
+  const idx = ensureSearchIndex(db, { background: true });
+  health.search_index = { rebuilt: idx.rebuilt, rebuilding: !!idx.rebuilding, entries: idx.entries };
+  idx.job?.done.then((r) => { health.search_index = { rebuilt: !!r.done, rebuilding: false, entries: r.indexed }; });
   // Automatic backups: at every start (when there is data) and every six hours while the app is open.
   const auto = (reason) => {
     try {
@@ -35,6 +37,6 @@ export async function startServer({ port = 0, host = '127.0.0.1', accessToken = 
     accessToken,
     dbPath: DB_PATH,
     health,
-    close: () => new Promise((resolve) => server.close(() => { clearInterval(timer); db.close(); resolve(); })),
+    close: () => new Promise((resolve) => server.close(() => { clearInterval(timer); idx.job?.stop(); db.close(); resolve(); })),
   };
 }

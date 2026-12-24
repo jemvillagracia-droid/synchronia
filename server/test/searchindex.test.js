@@ -69,3 +69,22 @@ test('opening the app rebuilds the index only when it is out of date', () => {
   assert.equal(repo.ensureSearchIndex(db).rebuilt, true);
   consistent();
 });
+
+test('a large library is refreshed in the background: search keeps working and nothing is left stale', async () => {
+  const before = db.prepare('SELECT COUNT(*) n FROM search_rows').get().n;
+  // A stale entry for a record that no longer exists, and a missing entry for one that does.
+  db.prepare("INSERT INTO search_index (entity_type, entity_id, user_id, title, body) VALUES ('trainings', 999999, ?, 'Ghost entry', '')").run(uid);
+  db.prepare("INSERT INTO search_rows (entity_type, entity_id, fts_rowid) VALUES ('trainings', 999999, last_insert_rowid())").run();
+  const t = repo.create(db, uid, 'trainings', { title: 'Mentoring circle on thesis advising', start_date: '2025-05-01', hours: 2, ld_type: 'technical' });
+  repo.searchDrop(db, 'trainings', t.id);
+  db.prepare("UPDATE app_meta SET value = 'old' WHERE key = 'search_index'").run();
+  const job = repo.refreshSearchIndexInBackground(db);
+  assert.equal(search(db, uid, 'differentiated').results.length, 1, 'existing entries are still found while the refresh runs');
+  const r = await job.done;
+  assert.equal(r.done, true, JSON.stringify(r));
+  assert.equal(search(db, uid, 'Mentoring').results.length, 1, 'the missing entry was added');
+  assert.equal(search(db, uid, 'Ghost').results.length, 0, 'the stale entry was removed');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM search_rows').get().n, before + 1);
+  assert.equal(repo.ensureSearchIndex(db).rebuilt, false, 'afterwards the index is up to date');
+  consistent();
+});

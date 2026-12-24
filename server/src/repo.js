@@ -251,7 +251,7 @@ function searchFingerprint() {
  * entry per record (for example after restoring a backup made by an older version). Rebuilding reads every record, which
  * takes minutes for a library of hundreds of thousands of sources, so it is not done at every start.
  */
-export function ensureSearchIndex(db) {
+export function ensureSearchIndex(db, { background = false } = {}) {
   db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
   const want = searchFingerprint();
   const have = db.prepare("SELECT value FROM app_meta WHERE key = 'search_index'").get()?.value;
@@ -259,8 +259,60 @@ export function ensureSearchIndex(db) {
   for (const r of Object.values(RESOURCES)) expected += db.prepare(`SELECT COUNT(*) n FROM ${r.table} WHERE deleted_at IS NULL`).get().n;
   const indexed = db.prepare('SELECT COUNT(*) n FROM search_rows').get().n;
   if (have === want && indexed === expected) return { rebuilt: false, entries: indexed };
+  // A large library is refreshed in the background so the window opens at once; search keeps working meanwhile.
+  if (background && expected > BACKGROUND_FROM) return { rebuilt: false, rebuilding: true, job: refreshSearchIndexInBackground(db) };
   rebuildSearchIndex(db);
   return { rebuilt: true, entries: db.prepare('SELECT COUNT(*) n FROM search_rows').get().n };
+}
+
+const BACKGROUND_FROM = 20000;
+const BATCH = 1000;
+
+/**
+ * Refresh the search index in small batches between other work. Entries are replaced in place (never all deleted
+ * first), so search keeps finding records while the refresh runs; entries for records that no longer exist are removed
+ * at the end, and the fingerprint is stored last. Saves made meanwhile update their own entries as usual.
+ * Returns { done, stop(), progress } — stop() ends it early (when the app closes); the next start finishes the job.
+ */
+export function refreshSearchIndexInBackground(db, { onDone } = {}) {
+  const job = { done: null, stopped: false, indexed: 0, stop() { this.stopped = true; } };
+  const steps = [];
+  for (const r of Object.values(RESOURCES)) {
+    let last = 0;
+    steps.push(() => {
+      const rows = db.prepare(`SELECT * FROM ${r.table} WHERE deleted_at IS NULL AND id > ? ORDER BY id LIMIT ${BATCH}`).all(last);
+      if (!rows.length) return true;
+      tx(db, () => { for (const row of rows) reindex(db, r, row); });
+      last = rows[rows.length - 1].id; job.indexed += rows.length;
+      return rows.length < BATCH;
+    });
+  }
+  steps.push(() => {
+    tx(db, () => {
+      for (const { id } of db.prepare('SELECT id FROM users').all()) indexProfile(db, id);
+      for (const rep of db.prepare('SELECT * FROM reports').all()) indexReport(db, rep);
+      // Remove entries whose record is gone (deleted, or of a type the app no longer has).
+      const live = (type, table) => `(entity_type = '${type}' AND NOT EXISTS (SELECT 1 FROM ${table} t WHERE t.id = m.entity_id${table === 'reports' || table === 'professional_profiles' ? '' : ' AND t.deleted_at IS NULL'}))`;
+      const known = [...Object.values(RESOURCES).map((r) => [r.key, r.table]), ['reports', 'reports'], ['profile', 'professional_profiles']];
+      const stale = `SELECT m.fts_rowid FROM search_rows m WHERE ${known.map(([k, t]) => live(k, t)).join(' OR ')} OR m.entity_type NOT IN (${known.map(([k]) => `'${k}'`).join(', ')})`;
+      db.exec(`DELETE FROM search_index WHERE rowid IN (${stale}); DELETE FROM search_rows WHERE fts_rowid NOT IN (SELECT rowid FROM search_index);`);
+      db.prepare("INSERT INTO app_meta (key, value) VALUES ('search_index', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(searchFingerprint());
+    });
+    return true;
+  });
+  job.done = new Promise((resolve) => {
+    let i = 0;
+    const tick = () => {
+      if (job.stopped) return resolve({ stopped: true, indexed: job.indexed });
+      try {
+        if (steps[i]()) i++;
+      } catch (e) { return resolve({ error: e.message, indexed: job.indexed }); }
+      if (i >= steps.length) { resolve({ done: true, indexed: job.indexed }); onDone?.(); return; }
+      setTimeout(tick, 0); // let requests in between batches
+    };
+    setTimeout(tick, 0);
+  });
+  return job;
 }
 
 export function rebuildSearchIndex(db) {
