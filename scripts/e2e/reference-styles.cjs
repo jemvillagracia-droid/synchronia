@@ -108,6 +108,44 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.keyboard.press('Control+V'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(800);
   ok('Pasting into a matrix cell joins the lines too', (await api('GET', `/records/literature/${A.id}`)).body.design === 'Prospective longitudinal design with three waves', (await api('GET', `/records/literature/${A.id}`)).body.design);
 
+  // ── No length limit in literature; pasting keeps text only; cells wrap ──
+  const longText = 'Students who reported stronger school belonging also reported higher academic resilience. '.repeat(400).trim(); // ~36,000 characters
+  await cell.locator('.lm-view').click();
+  await w.locator('.lm-input').fill(''); await clip.write(longText);
+  await w.keyboard.press('Control+V'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(1200);
+  const savedDesign = (await api('GET', `/records/literature/${A.id}`)).body.design;
+  ok(`A ${longText.length.toLocaleString('en-US')}-character paste into a cell is saved whole, nothing cut`, savedDesign === longText, String(savedDesign?.length));
+  const box = await cell.boundingBox();
+  ok('The long cell wraps and keeps its column width (shows 6 lines, then …)', box && box.width < 340 && box.height < 260, JSON.stringify(box));
+  await cell.locator('.lm-view').click();
+  const ed = await w.locator('.lm-input').evaluate((t) => ({ h: t.clientHeight, sh: t.scrollHeight, vh: innerHeight }));
+  ok('While editing, the long text scrolls inside the box instead of stretching the page', ed.h <= ed.vh * 0.6 + 2 && ed.sh > ed.h, JSON.stringify(ed));
+  await w.keyboard.press('Escape');
+  // A paste from Word or a web page (formatted, with a link and a picture) keeps only the text.
+  await w.evaluate(() => navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob(['Bold finding with a link\nsplit across lines'], { type: 'text/plain' }), 'text/html': new Blob(['<p><b style="color:red">Bold finding</b> with <a href="https://example.org">a link</a><img src="x.png"></p><p>split across lines</p>'], { type: 'text/html' }) })]));
+  const lim = rowA.locator('.lm-cell').nth(3);
+  await lim.locator('.lm-view').click(); await w.locator('.lm-input').fill('');
+  await w.keyboard.press('Control+V'); await w.keyboard.press('Control+Enter'); await w.waitForTimeout(900);
+  const pasted = (await api('GET', `/records/literature/${A.id}`)).body;
+  const pastedField = Object.entries(pasted).find(([, v]) => typeof v === 'string' && v.startsWith('Bold finding'));
+  ok('Pasting formatted text keeps the text only (no formatting, link or picture)', pastedField && pastedField[1] === 'Bold finding with a link split across lines' && !/[<>]/.test(pastedField[1]), JSON.stringify(pastedField));
+  // A long link without spaces wraps inside its cell.
+  await api('PATCH', `/records/literature/${A.id}`, { relevance: 'https://example.org/' + 'very-long-path-segment-'.repeat(30) });
+  await go('/research?tab=literature'); await w.waitForSelector('.lm-wrap'); await w.waitForTimeout(900);
+  const over = await w.locator('tr', { hasText: 'Academic resilience among Filipino' }).locator('.lm-view').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).length);
+  ok('A long link with no spaces wraps inside its cell (nothing spills over)', over === 0, String(over));
+  // Elsewhere, fields that keep a limit show a counter and never cut text off.
+  const before = (await api('GET', '/records/awards')).body.items?.length ?? 0;
+  await go('/calendar?new=awards'); await w.waitForSelector('#record-form');
+  await clip.write('x'.repeat(520)); await w.locator('#f-title').focus(); await w.keyboard.press('Control+V'); await w.waitForTimeout(300);
+  ok('A 520-character paste into a 500-character field is kept whole (not cut off)', (await w.locator('#f-title').inputValue()).length === 520, String((await w.locator('#f-title').inputValue()).length));
+  ok('…and says how much is over the limit', /20 characters over the limit of 500/.test(await w.locator('#record-form').innerText()));
+  await w.locator('.overlay button[type=submit], .overlay button[form="record-form"]').first().click(); await w.waitForTimeout(900);
+  ok('…and saving is refused with the reason, the text still there to shorten', ((await api('GET', '/records/awards')).body.items?.length ?? 0) === before && (await w.locator('#f-title').inputValue()).length === 520 && /At most 500 characters \(this has 520\)/.test(await w.locator('#record-form').innerText()), (await w.locator('#record-form').innerText()).slice(0, 200));
+  await w.keyboard.press('Escape'); await w.waitForTimeout(400);
+  if (await w.locator('.overlay').count()) { await w.keyboard.press('Escape'); await w.waitForTimeout(400); }
+  await go('/research?tab=literature'); await w.waitForSelector('.lm-wrap'); await w.waitForTimeout(900);
+
   // ── Reference list dialog: any style to Word, reference-manager files listed ──
   await w.getByRole('button', { name: /Reference list…/ }).click(); await w.waitForSelector('.lm-refs');
   const dlg = await w.locator('.lm-refs').innerText();

@@ -58,7 +58,7 @@ export function validate(db, userId, r, input, { partial = false } = {}) {
     switch (f.type) {
       case 'text':
         if (typeof v !== 'string') { errors[name] = 'Must be text'; break; }
-        if (v.length > f.max) { errors[name] = `At most ${f.max} characters`; break; }
+        if (!f.unlimited && v.length > f.max) { errors[name] = `At most ${f.max.toLocaleString('en-US')} characters (this has ${v.length.toLocaleString('en-US')})`; break; }
         if (f.pattern && !f.pattern.test(v)) { errors[name] = f.patternMessage || 'Invalid format'; break; }
         out[name] = v;
         break;

@@ -57,8 +57,10 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
   });
   app.use(hostGuard);
   // Moodboard cards can be large (a table of up to 10,000 × 10,000 cells, a detailed sketch); everything else stays small.
-  const bigJson = express.json({ limit: '16mb' }); const smallJson = express.json({ limit: '1mb' });
-  app.use((req, res, next) => (req.path.startsWith('/api/moodboards') ? bigJson : smallJson)(req, res, next));
+  // Moodboards, records (literature text has no length limit), research and drafts of unsaved forms take large bodies.
+  const bigJson = express.json({ limit: '64mb' }); const smallJson = express.json({ limit: '1mb' });
+  const BIG = /^\/api\/(moodboards|records|research|drafts)(\/|$)/;
+  app.use((req, res, next) => (BIG.test(req.path) ? bigJson : smallJson)(req, res, next));
   // A NUL character (it can come along when text is copied from a PDF) is stored but ends the text when it is read
   // back, so everything after it would become unreadable. Remove it from every value before anything is saved.
   app.use((req, _res, next) => { if (req.body && typeof req.body === 'object') req.body = stripNul(req.body); next(); });
@@ -152,7 +154,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
     const key = draftKey(req.params.key); const b = req.body || {};
     if (!b.data || typeof b.data !== 'object' || Array.isArray(b.data)) throw new HttpError(422, 'Validation failed', { data: 'An object of field values' });
     const json = JSON.stringify(b.data);
-    if (json.length > 500000) throw new HttpError(413, 'Draft too large');
+    if (json.length > 60_000_000) throw new HttpError(413, 'Draft too large');
     const label = String(b.label || 'Form').slice(0, 120);
     const type = b.type == null ? null : String(b.type).slice(0, 60);
     const id = Number.isInteger(b.id) ? b.id : null;
@@ -216,7 +218,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
         label: r.label, module: r.module, title: r.title, subtitle: r.subtitle || [], date: r.date || null,
         group: r.group || null, recommended: r.recommended || [], evidence: !!(r.fields.verification || r.evidence),
         fields: Object.fromEntries(Object.entries(r.fields).map(([n, f]) => [n, {
-          type: f.type, required: !!f.required, values: f.values, resource: f.resource, max: f.max, min: f.min, format: f.format, partial: f.partial || undefined, hidden: f.hidden || undefined,
+          type: f.type, required: !!f.required, values: f.values, resource: f.resource, max: f.unlimited ? undefined : f.max, long: f.long || undefined, min: f.min, format: f.format, partial: f.partial || undefined, hidden: f.hidden || undefined,
         }])),
       };
     }

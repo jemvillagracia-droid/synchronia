@@ -64,6 +64,15 @@ const CODING = { not_started: 'Not started', in_progress: 'In progress', fully_c
 /** Word tables beyond this many rows can't be opened comfortably; larger matrices go to Excel. */
 export const WORD_MATRIX_MAX = 5000;
 export const WORD_REFERENCES_MAX = 20000;
+/** Excel holds at most 32,767 characters in a cell. Longer text (literature fields have no limit) is shortened in the
+ * workbook only, with a note saying so; the Word export and SYNCHRONIA keep the full text. */
+const EXCEL_CELL_MAX = 32767;
+export function excelCell(v) {
+  if (typeof v !== 'string' || v.length <= EXCEL_CELL_MAX) return v;
+  const note = ` … [continues: ${v.length.toLocaleString('en-US')} characters in full. Excel cells hold up to 32,767; the full text is in SYNCHRONIA and the Word export.]`;
+  return v.slice(0, EXCEL_CELL_MAX - note.length) + note;
+}
+
 export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx', status, year, theme, q } = {}, opts = {}) {
   const filters = { project_id: projectId, year, theme, q, status: CODING[status] ? status : undefined };
   const count = literatureCount(db, userId, filters);
@@ -82,7 +91,7 @@ export async function exportMatrix(db, userId, { project_id: projectId, format =
         .map(([header, width]) => ({ header, width, style: { alignment: { vertical: 'top', wrapText: true } } }));
       ws.getRow(1).font = { bold: true }; ws.getRow(1).commit();
       for (const l of literatureRows(db, userId, filters)) {
-        ws.addRow([cite(l, style), l.year, ...shown.filter((c) => c.key !== 'reference').map((c) => value(l, c)), CODING[l.coding], l.doi ? `https://doi.org/${String(l.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')}` : l.url]).commit();
+        ws.addRow([cite(l, style), l.year, ...shown.filter((c) => c.key !== 'reference').map((c) => value(l, c)), CODING[l.coding], l.doi ? `https://doi.org/${String(l.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')}` : l.url].map(excelCell)).commit();
       }
       ws.commit(); await wb.commit();
       const buffer = fs.readFileSync(tmp);

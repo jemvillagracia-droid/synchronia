@@ -116,3 +116,24 @@ test('text is never cut off or unreadable: NUL characters are removed before sav
   const t = await call('POST', '/records/literature', { title: 'Tricky', findings: tricky });
   assert.equal((await call('GET', `/records/literature/${t.body.id}`)).body.findings, tricky, 'every character comes back exactly');
 });
+
+test('literature text has no length limit: very long text is saved and read back whole', async () => {
+  const para = 'Students who reported stronger school belonging also reported higher academic resilience. ';
+  const findings = para.repeat(3000); // about 270,000 characters (≈ 40,000 words)
+  const title = 'T'.repeat(5000); const theme = 'Resilience and belonging '.repeat(100);
+  const r = await call('POST', '/records/literature', { title, findings, theme, custom_json: { c_long: para.repeat(1000) } });
+  assert.equal(r.status, 201, JSON.stringify(r.body).slice(0, 300));
+  const g = (await call('GET', `/records/literature/${r.body.id}`)).body;
+  assert.equal(g.findings, findings.trim()); assert.equal(g.title, title); assert.equal(g.theme, theme.trim()); assert.equal(g.custom_json.c_long.length, para.length * 1000);
+  // A saved reference of any length.
+  const ref = 'Santos, M. R. (2024). '.repeat(400).trim();
+  assert.equal((await call('PUT', `/research/literature/${r.body.id}/references`, { style: 'apa7', text: ref })).status, 200);
+  // Short structural fields keep their limits, with a message saying how long the text is.
+  const y = await call('POST', '/records/literature', { title: 'Year test', year: '2'.repeat(30) });
+  assert.equal(y.status, 422); assert.match(y.body.details.year, /At most 20 characters \(this has 30\)/);
+  // Excel cells hold 32,767 characters: longer text is shortened in the workbook only, with a note.
+  const { excelCell } = await import('../src/research/exports.js');
+  const cell = excelCell(findings);
+  assert.ok(cell.length <= 32767); assert.match(cell, /continues: 270,000 characters in full/);
+  assert.equal(excelCell('short'), 'short');
+});

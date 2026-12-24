@@ -169,8 +169,13 @@ test('protected fields are encrypted in the database file, and revealing one is 
 });
 
 test('oversized and malformed bodies are refused without detail leaks', async () => {
-  const big = await fetch(`${base}/records/awards`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1', Cookie: cookie }, body: JSON.stringify({ title: 'x'.repeat(2 * 1024 * 1024) }) });
+  // Most requests are small (1 MB); records, research, drafts and moodboards take up to 64 MB (literature text has no limit).
+  const big = await fetch(`${base}/profile`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1', Cookie: cookie }, body: JSON.stringify({ biography: 'x'.repeat(2 * 1024 * 1024) }) });
   assert.equal(big.status, 413);
+  const huge = await fetch(`${base}/records/awards`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1', Cookie: cookie }, body: JSON.stringify({ title: 'x'.repeat(65 * 1024 * 1024) }) });
+  assert.equal(huge.status, 413);
+  const long = await fetch(`${base}/records/awards`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1', Cookie: cookie }, body: JSON.stringify({ title: 'x'.repeat(2 * 1024 * 1024) }) });
+  assert.equal(long.status, 422, 'a record type with limits still refuses an over-long field');
   const bad = await raw('POST', '/api/records/awards', { 'Content-Type': 'application/json', 'X-Synchronia': '1', Cookie: cookie }, '{"title": ');
   assert.equal(bad.status, 400);
   assert.doesNotMatch(bad.body, /at .*\.js:\d+|node_modules|SyntaxError/);

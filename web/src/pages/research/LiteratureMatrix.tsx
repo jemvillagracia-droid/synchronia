@@ -212,13 +212,14 @@ function Cell({ col, value, html, saved, tone, label, onSave }: { col: MatrixCol
   const [v, setV] = useState(value);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (!edit) setV(value); }, [value, edit]);
-  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.max(80, t.scrollHeight)}px`; } }, [v, edit]);
+  // The editor grows with its text up to most of the window, then scrolls (literature text has no length limit).
+  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(Math.max(80, t.scrollHeight), Math.round(window.innerHeight * 0.6))}px`; } }, [v, edit]);
   const done = (keep: boolean) => { setEdit(false); if (keep) onSave(col.key === 'reference' ? v.replace(/\s+/g, ' ').trim() : v.replace(/\s+$/, '')); else setV(value); };
   const isRef = col.key === 'reference';
   return (
     <td className={`lm-cell lm-c${tone}${edit ? ' editing' : ''}${isRef ? ' lm-refcell' : ''}`}>
       {edit ? (
-        <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label} maxLength={isRef ? 4000 : 20000}
+        <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label}
           placeholder={col.list ? 'One per line' : isRef ? 'Leave empty to use the generated reference' : ''}
           onChange={(e) => setV(e.target.value)} onBlur={() => done(true)} onPaste={(e) => cleanPaste(e, { list: col.list, oneLine: isRef })}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(true); } }} />

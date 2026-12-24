@@ -49,7 +49,7 @@ test('bad keys, bad data and oversized drafts are refused', async () => {
   assert.equal((await call('PUT', '/drafts/Bad%20Key', { label: 'x', data: {} })).status, 422);
   assert.equal((await call('PUT', '/drafts/ok', { label: 'x', data: 'text' })).status, 422);
   assert.equal((await call('PUT', '/drafts/ok', { label: 'x', data: [1] })).status, 422);
-  assert.equal((await call('PUT', '/drafts/ok', { label: 'x', data: { t: 'x'.repeat(600000) } })).status, 413);
+  assert.equal((await call('PUT', '/drafts/ok', { label: 'x', data: { t: 'x'.repeat(61_000_000) } })).status, 413);
 });
 
 test('drafts older than 30 days are dropped', async () => {

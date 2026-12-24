@@ -2995,3 +2995,11 @@ a.rs-row:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px;
 .refpanel-gen summary { cursor: pointer; color: var(--text-3); }
 /* A disabled main button turns plain, so it never looks like the thing to click (e.g. Word with 300,000 references). */
 .btn-primary:disabled { background: var(--bg-3); border-color: var(--line); color: var(--text-3); box-shadow: none; opacity: 1; }
+
+/* Character count under a field that is nearly full; red when over (text is never cut off). */
+.limit { display: block; margin-top: 4px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.limit.over { color: var(--red); font-weight: 600; }
+/* Literature text has no length limit: everything wraps, long words and links included, and the editor scrolls. */
+.lm-title, .lm-chip, .lm-ref, .lm-src { overflow-wrap: anywhere; }
+.lm-input { max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
+.refpanel textarea, #record-form .textarea { max-height: 60vh; overflow-y: auto; }

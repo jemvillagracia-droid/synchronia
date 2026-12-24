@@ -54,7 +54,7 @@ export function ReferencePanel({ id, version }: { id: number; version?: string }
             </div>
             {edit === st.key ? (
               <div className="stack" style={{ gap: 6 }}>
-                <textarea className="textarea" value={text} maxLength={4000} rows={4} autoFocus aria-label={`${st.label} reference`}
+                <textarea className="textarea" value={text} rows={4} autoFocus aria-label={`${st.label} reference`}
                   onChange={(e) => setText(e.target.value)} onPaste={(e) => cleanPaste(e, { oneLine: true })}
                   onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEdit(null); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(st, text); } }} />
                 <div className="row" style={{ gap: 6 }}>

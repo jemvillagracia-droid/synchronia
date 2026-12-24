@@ -5,6 +5,9 @@ const VERIFICATION = ['self_reported', 'user_confirmed', 'evidence_verified'];
 
 const text = (o = {}) => ({ type: 'text', max: 500, ...o });
 const long = (o = {}) => ({ type: 'text', max: 20000, ...o });
+// No length limit (literature: matrix cells and source details hold whatever is written or pasted).
+const free = (o = {}) => ({ type: 'text', unlimited: true, ...o });
+const freeLong = (o = {}) => free({ long: true, ...o });
 const date = (o = {}) => ({ type: 'date', ...o });
 /** A date that may be known only to the year or month (as CVs often give it): YYYY, YYYY-MM or YYYY-MM-DD. */
 const pdate = (o = {}) => ({ type: 'date', partial: true, ...o });
@@ -220,12 +223,12 @@ export const RESOURCES = {
     table: 'literature', label: 'Literature', module: 'research', title: 'title', subtitle: ['authors', 'year'], date: 'year',
     fields: {
       item_type: oneOf(['journal_article', 'book', 'book_chapter', 'conference_paper', 'thesis', 'report', 'web', 'other']),
-      title: text({ required: true, max: 1000 }), authors: text({ max: 2000 }), year: text({ max: 20 }), source: text(), volume: text({ max: 40 }),
-      issue: text({ max: 40 }), pages: text({ max: 40 }), publisher: text(), doi: text(), url: text({ max: 2000 }),
-      abstract: long(), objectives: long(), methodology: long(), findings: long(), limitations: long(), relevance: long(),
-      citations: long(), notes: long(), theme: text(), tags: text({ max: 1000 }),
-      sample: long(), design: long(), measures: long(), custom_json: json(),
-      edition: text({ max: 40 }), editors: text({ max: 2000 }), place: text({ max: 200 }), accessed: date(), saved_refs_json: json(),
+      title: free({ required: true }), authors: free(), year: text({ max: 20 }), source: free(), volume: text({ max: 40 }),
+      issue: text({ max: 40 }), pages: text({ max: 40 }), publisher: free(), doi: free(), url: free(),
+      abstract: freeLong(), objectives: freeLong(), methodology: freeLong(), findings: freeLong(), limitations: freeLong(), relevance: freeLong(),
+      citations: freeLong(), notes: freeLong(), theme: free(), tags: free(),
+      sample: freeLong(), design: freeLong(), measures: freeLong(), custom_json: json(),
+      edition: text({ max: 40 }), editors: free(), place: free(), accessed: date(), saved_refs_json: json(),
     },
   },
   instrument_validations: {

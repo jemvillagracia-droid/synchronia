@@ -554,7 +554,6 @@ export function saveReference(db, userId, id, { style, text } = {}) {
   const row = db.prepare('SELECT id, saved_refs_json FROM literature WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(Number(id), userId);
   if (!row) throw new HttpError(404, 'That source no longer exists.');
   const t = String(text ?? '').replace(/\s+/g, ' ').trim();
-  if (t.length > 4000) throw new HttpError(422, 'A reference can be at most 4,000 characters.');
   const refs = { ...savedRefs(row) };
   if (t) refs[style] = t; else delete refs[style];
   const json = Object.keys(refs).length ? JSON.stringify(refs) : null;

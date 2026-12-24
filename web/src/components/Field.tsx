@@ -24,7 +24,22 @@ const LONG = new Set(['biography', 'description', 'responsibilities', 'accomplis
   'research_questions', 'objectives', 'methodology', 'instruments', 'collaborators', 'beneficiaries', 'outcomes', 'narrative', 'remarks', 'distinctions',
   'attendees', 'absent', 'action_required', 'action_taken', 'signatories', 'disseminated_to']);
 
-export const isLongField = (name: string, spec: FieldSpec) => spec.type === 'text' && ((spec.max || 0) > 2000 || LONG.has(name));
+export const isLongField = (name: string, spec: FieldSpec) => spec.type === 'text' && (!!spec.long || (spec.max || 0) > 2000 || LONG.has(name));
+
+/**
+ * Character count shown under a field once it is nearly full, and a clear message when it is over. Text is never cut
+ * off while typing or pasting: what is over the limit stays visible so it can be shortened, and saving says what to fix.
+ * Fields without a limit (literature) show nothing.
+ */
+export function LimitMeter({ value, max }: { value: unknown; max?: number }) {
+  const n = typeof value === 'string' ? value.length : 0;
+  if (!max || n < max * 0.9) return null;
+  const f = (x: number) => x.toLocaleString('en-US');
+  const over = n - max;
+  return over > 0
+    ? <span className="limit over" role="alert">{f(over)} character{over === 1 ? '' : 's'} over the limit of {f(max)}. Shorten it before saving; nothing was cut.</span>
+    : <span className="limit" aria-live="polite">{f(n)} of {f(max)} characters</span>;
+}
 
 /** A date that may be known only to the year or month: exact day, month and year, or year only. */
 function PartialDate({ id, value, onChange }: { id: string; value: string; onChange: (v: string | null) => void }) {
@@ -92,9 +107,9 @@ export function SpecInput({ name, spec, value, onChange, refOptions, placeholder
     default:
       if (spec.format === 'time') return <input id={id} type="time" className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} />;
       return isLongField(name, spec)
-        ? <textarea id={id} className="textarea" maxLength={spec.max} value={value ?? ''} placeholder={placeholder} spellCheck onChange={(e) => onChange(e.target.value)}
-          onPaste={tidyPaste ? (e) => cleanPaste(e, { list: listField }) : undefined} />
-        : <AutoText id={id} maxLength={spec.max} value={value ?? ''} placeholder={placeholder} onChange={onChange}
-          onPaste={tidyPaste ? (e) => cleanPaste(e, { oneLine: true }) : undefined} />;
+        ? <><textarea id={id} className="textarea" value={value ?? ''} placeholder={placeholder} spellCheck onChange={(e) => onChange(e.target.value)}
+          onPaste={tidyPaste ? (e) => cleanPaste(e, { list: listField }) : undefined} /><LimitMeter value={value} max={spec.max} /></>
+        : <><AutoText id={id} value={value ?? ''} placeholder={placeholder} onChange={onChange}
+          onPaste={tidyPaste ? (e) => cleanPaste(e, { oneLine: true }) : undefined} /><LimitMeter value={value} max={spec.max} /></>;
   }
 }

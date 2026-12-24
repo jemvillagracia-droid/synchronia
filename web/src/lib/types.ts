@@ -25,6 +25,8 @@ export interface FieldSpec {
   values?: string[];
   resource?: string;
   max?: number;
+  /** A long text field (several paragraphs). */
+  long?: boolean;
   min?: number;
   format?: 'time';
   partial?: boolean;
