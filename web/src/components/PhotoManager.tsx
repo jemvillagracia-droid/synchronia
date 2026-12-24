@@ -80,7 +80,7 @@ export function CropDialog({ photo, source, onClose, onSaved }: { photo: Photo; 
     try {
       const k = photo.width / dw; // display → original pixels
       const crop = { x: rect.x * k, y: rect.y * k, width: rect.w * k, height: (rect.w / aspect) * k };
-      const out = await cropToJpeg(blob, crop, 1000, 0.88);
+      const out = await cropToJpeg(blob, crop, 2000, 0.95);
       const saved = await sendImage(`/api/images/${photo.id}/optimized`, out.blob, 'image/jpeg', { 'X-Crop': JSON.stringify({ ...crop, aspect }) }, undefined, 'PUT');
       toast('Photograph cropped and optimized', 'ok');
       dataChanged();
@@ -116,7 +116,7 @@ export function CropDialog({ photo, source, onClose, onSaved }: { photo: Photo; 
             </label>
           )}
           <p className="faint" style={{ fontSize: 12, margin: 0 }}>
-            The original ({photo.width}×{photo.height}, {fmtBytes(photo.size_bytes)}) is kept unchanged. CVs use an optimized copy of the cropped area (up to 1000 px).
+            The original ({photo.width}×{photo.height}, {fmtBytes(photo.size_bytes)}) is kept unchanged. CVs use an optimized copy of the cropped area (up to 2000 px, sharp in print).
           </p>
         </div>
         <div className="modal-foot">

@@ -26,7 +26,7 @@ function run<T>(msg: Record<string, any>): Promise<T> {
 export const makePreview = (blob: Blob, dims?: { width: number; height: number }, maxSide = 1400) =>
   run<{ blob: Blob; width: number; height: number; previewWidth: number; previewHeight: number }>({ op: 'preview', blob, maxSide, ...(dims || {}) });
 
-export const cropToJpeg = (blob: Blob, crop: { x: number; y: number; width: number; height: number }, maxSide = 1000, quality = 0.88) =>
+export const cropToJpeg = (blob: Blob, crop: { x: number; y: number; width: number; height: number }, maxSide = 2000, quality = 0.95) =>
   run<{ blob: Blob; width: number; height: number }>({ op: 'crop', blob, crop, maxSide, quality });
 
 export function checkFile(file: File): string | null {

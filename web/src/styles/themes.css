@@ -177,3 +177,69 @@ html[data-theme='ultima'] .auth-hero { background: var(--bg-2); }
 /* No coloured glows in black and white: text keeps crisp edges. */
 html[data-theme='ultima'] * { text-shadow: none !important; }
 html[data-theme='ultima'] :is([class^='sup-'], [class*=' sup-']) { filter: grayscale(1); }
+/* System Check: findings that need you stand out by weight, not colour. */
+html[data-theme='ultima'] { --sc-ok: #595959; --sc-warn: #0a0a0a; --sc-fail: #000000; --sc-info: #595959; }
+html[data-theme='ultima'] .sc-row.s-warn, html[data-theme='ultima'] .sc-row.s-fail { background: #ededed; }
+html[data-theme='ultima'] :is(.sc-tag.s-warn, .sc-tag.s-fail) { background: #0a0a0a; color: #ffffff; border-color: #0a0a0a; font-weight: 700; filter: none; }
+html[data-theme='ultima'] :is(.sc-lamp, .sc-summary, .sc-tag) { filter: none; }
+/* Error banners: the pale pink text was drawn for dark surfaces; on light ones it uses the theme's deep red. */
+:is(html[data-tone='light']) .alert:not(.info) { color: var(--red); }
+html[data-theme='ultima'] { --red-dim: #ededed; --red-line: #0a0a0a; }
+html[data-theme='ultima'] .alert:not(.info) { color: #0a0a0a; font-weight: 600; border-left-width: 4px; }
+/* CV header card: the missing-details warning is black and bold, its edge black. */
+html[data-theme='ultima'] .cv-headcard.warn { border-left-color: #0a0a0a; }
+html[data-theme='ultima'] .cv-headcard-miss { color: #0a0a0a; font-weight: 600; }
+
+/* ===== Evangelion Christmas: pine-green night, holly-red accent, gold highlights, snow-white text and a light snowfall. ===== */
+html[data-theme='christmas'] {
+  --bg: #07120d; --bg-1: #0b1a13; --bg-2: #0e2018; --bg-3: #143023; --line: #143023; --line-2: #1f4232; --line-3: color-mix(in srgb, #7fb59a 40%, #1f4232);
+  --text: #f6fbf7; --text-2: color-mix(in srgb, #f6fbf7 60%, #b9dcc8); --text-3: #8fbfa5; --text-inverse: #07120d;
+  --accent: #ff5964; --accent-hover: color-mix(in srgb, #ff5964 85%, #ffffff); --accent-2: #f2c14e;
+  --accent-dim: color-mix(in srgb, #ff5964 20%, transparent); --accent-line: color-mix(in srgb, #ff5964 65%, transparent); --on-accent: #07120d;
+  --violet: #ff5964; --violet-2: #f2c14e; --violet-dim: color-mix(in srgb, #ff5964 20%, transparent); --violet-line: color-mix(in srgb, #ff5964 65%, transparent);
+  --orange: #ffb347; --orange-dim: color-mix(in srgb, #ffb347 15%, transparent); --orange-line: color-mix(in srgb, #ffb347 60%, transparent);
+  --red: #ff6b6b; --ok: #5be38f; --warn: #f2c14e; --cyan: #a8e6ff;
+  --nx-second: #f2c14e; --nx-magi: #ff5964; --nx-deep-c: #0e2018; --nx-base-c: #07120d; --nx-ink-c: #f6fbf7; --nx-sub-c: #f2c14e; --nx-dim-c: #8fbfa5;
+}
+html[data-theme='christmas'] ::selection { background: #ff5964; color: #07120d; }
+/* A soft holly-and-gold glow at the top of each page. */
+html[data-theme='christmas'] .main { background: radial-gradient(1200px 380px at 70% -120px, color-mix(in srgb, #ff5964 10%, transparent), transparent 70%), radial-gradient(900px 300px at 10% -100px, color-mix(in srgb, #f2c14e 8%, transparent), transparent 70%), var(--bg); }
+/* Snowfall: two layers of small flakes drifting down behind nothing you click (pointer-events off), faint so text stays clear. */
+html[data-theme='christmas'] body::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .45;
+  background-image:
+    radial-gradient(1.6px 1.6px at 20px 30px, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 140px 90px, #fff 50%, transparent 51%),
+    radial-gradient(2px 2px at 260px 160px, #fff 50%, transparent 51%), radial-gradient(1.4px 1.4px at 80px 220px, #fff 50%, transparent 51%),
+    radial-gradient(1.8px 1.8px at 330px 40px, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 200px 280px, #fff 50%, transparent 51%);
+  background-size: 360px 320px; animation: xmas-snow 28s linear infinite;
+}
+@keyframes xmas-snow { from { background-position: 0 0; } to { background-position: 60px 320px; } }
+@media (prefers-reduced-motion: reduce) { html[data-theme='christmas'] body::after { animation: none; } }
+
+/* ===== Evangelion February: blush-pink surfaces, deep-rose accent and a few hearts drifting upward. ===== */
+html[data-theme='february'] { color-scheme: light;
+  --bg: #fff4f7; --bg-1: #ffffff; --bg-2: #fff0f4; --bg-3: #ffdfe9; --line: #ffe0ea; --line-2: #f7c6d6; --line-3: #e79ab4;
+  --text: #2a0f1a; --text-2: #5c2a3d; --text-3: #8a4a62; --text-inverse: #ffffff;
+  --accent: #c2255c; --accent-hover: #a61e4d; --accent-2: #a61e4d; --accent-dim: #ffe0ea; --accent-line: #e79ab4; --on-accent: #ffffff;
+  --violet: #c2255c; --violet-2: #a61e4d; --violet-dim: #ffe0ea; --violet-line: #e79ab4;
+  --orange: #a8380b; --orange-dim: #ffe8dc; --orange-line: #e8a27c; --red: #b3261e; --ok: #176631; --warn: #8a5a00; --cyan: #0b6e8a;
+  --nx-second: #a61e4d; --nx-magi: #c2255c; --nx-deep-c: #ffe0ea; --nx-base-c: #fff4f7; --nx-ink-c: #2a0f1a; --nx-sub-c: #a61e4d; --nx-dim-c: #8a4a62;
+}
+html[data-theme='february'] ::selection { background: #ffb3cb; color: #2a0f1a; }
+html[data-theme='february'] .main { background: radial-gradient(1100px 360px at 75% -120px, #ffd6e3, transparent 70%), var(--bg); }
+/* Hearts: small, faint, drifting slowly upward; never in the way of a click. */
+html[data-theme='february'] body::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .22;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='380'%3E%3Cg fill='%23e64980'%3E%3Cpath transform='translate(40 60) scale(.7)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(250 30) scale(.5)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(160 220) scale(.9)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(350 280) scale(.6)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 420px 380px; animation: feb-hearts 36s linear infinite;
+}
+@keyframes feb-hearts { from { background-position: 0 0; } to { background-position: -40px -380px; } }
+@media (prefers-reduced-motion: reduce) { html[data-theme='february'] body::after { animation: none; } }
+/* Seasonal themes: readouts and out-of-month calendar days at full contrast. */
+html[data-theme='christmas'] .nexus-page .eva-cal-grid .c.out { color: #7fa892; }
+html[data-theme='february'] .work-val { color: #0b5f7a; } html[data-theme='february'] .work-val.caution { color: #8a5a00; } html[data-theme='february'] .work-val.danger { color: #b3261e; }
+/* Light themes: the Nexus seven-segment readouts were drawn for dark panels; deepened to reach 4.5:1 on light ones. */
+html:where([data-tone='light']) .work-val { color: #0b5f7a; }
+html:where([data-tone='light']) .work-val.caution { color: #8a5a00; }
+html:where([data-tone='light']) .work-val.danger { color: #b3261e; }

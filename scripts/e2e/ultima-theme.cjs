@@ -28,8 +28,8 @@ const launch = () => _electron.launch({ executablePath: require('electron'), arg
   const colourPixels = () => app.evaluate(async ({ BrowserWindow }) => {
     const b = BrowserWindow.getAllWindows().find((x) => x.isVisible()); const img = await b.webContents.capturePage(); const bm = img.toBitmap(); const { width, height } = img.getSize();
     let n = 0; for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) { const i = (y * width + x) * 4; if (Math.max(bm[i], bm[i + 1], bm[i + 2]) - Math.min(bm[i], bm[i + 1], bm[i + 2]) > 8) n++; }
-    return n;
-  });
+    return n ? { n, png: img.toPNG().toString('base64') } : { n };
+  }).then((r) => { if (r.png) fs.writeFileSync(`${S}/shots/coloured-${Date.now()}.png`, Buffer.from(r.png, 'base64')); return r.n; });
   const worst = async (ms, every = 300) => { let m = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { m = Math.max(m, await colourPixels()); await w.waitForTimeout(every); } return m; };
   const g = (n) => n === 0;
   for (const u of ['/', '/research?tab=literature', '/research', '/calendar', '/credentials', '/portfolio', '/cv', '/intelligence', '/knowledge', '/academic', '/moodboard', '/system-check']) {
