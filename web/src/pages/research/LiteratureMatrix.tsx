@@ -83,7 +83,7 @@ export function LiteratureMatrix() {
       <div className="row wrap">
         <button className="btn btn-primary" onClick={() => openNew('literature', { item_type: 'journal_article', ...(year ? { year } : {}) })}><Icon name="plus" />Add reference</button>
         <input className="input" style={{ width: 'min(300px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, measures, DOI" aria-label="Search literature" />
-        {d && d.themes.length > 0 && <select className="select" style={{ width: 'auto' }} value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Theme"><option value="">All themes</option>{d.themes.map((t) => <option key={t}>{t}</option>)}</select>}
+        {d && d.themes.length > 0 && <select className="select lm-themesel" style={{ width: 'auto' }} value={theme} title={theme || 'All themes'} onChange={(e) => setTheme(e.target.value)} aria-label="Theme"><option value="">All themes</option>{d.themes.map((t) => <option key={t}>{t}</option>)}</select>}
         {d && d.years.length > 0 && <select className="select" style={{ width: 'auto' }} value={year} onChange={(e) => setYear(e.target.value)} aria-label="Year published"><option value="">All years</option>{d.years.map((y) => <option key={y}>{y}</option>)}</select>}
         <span style={{ flex: 1 }} />
         <button className="btn btn-sm" onClick={() => setManage(true)}><Icon name="settings" />Manage fields</button>
@@ -213,7 +213,7 @@ function Cell({ col, value, html, saved, tone, label, onSave }: { col: MatrixCol
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (!edit) setV(value); }, [value, edit]);
   // The editor grows with its text up to most of the window, then scrolls (literature text has no length limit).
-  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.min(Math.max(80, t.scrollHeight), Math.round(window.innerHeight * 0.6))}px`; } }, [v, edit]);
+  useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; const room = Math.max(160, window.innerHeight - t.getBoundingClientRect().top - 48); t.style.height = `${Math.min(Math.max(80, t.scrollHeight), Math.round(window.innerHeight * 0.6), Math.round(room))}px`; } }, [v, edit]);
   const done = (keep: boolean) => { setEdit(false); if (keep) onSave(col.key === 'reference' ? v.replace(/\s+/g, ' ').trim() : v.replace(/\s+$/, '')); else setV(value); };
   const isRef = col.key === 'reference';
   return (

@@ -3003,3 +3003,5 @@ a.rs-row:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px;
 .lm-title, .lm-chip, .lm-ref, .lm-src { overflow-wrap: anywhere; }
 .lm-input { max-height: 60vh; overflow-y: auto; overflow-wrap: anywhere; }
 .refpanel textarea, #record-form .textarea { max-height: 60vh; overflow-y: auto; }
+/* A long theme name never stretches the toolbar: the filter keeps a sensible width (the full name shows on hover). */
+.lm-themesel { max-width: 280px; text-overflow: ellipsis; }
