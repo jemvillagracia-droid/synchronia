@@ -122,3 +122,58 @@ html[data-theme='magi-eva04'] { --text-3: #58616c; --ok: #0f6e3e; --nx-dim-c: #5
 html[data-theme='magi-gendo'] { --orange: #e65860; }
 /* Dark MAGI palettes: second accent lifted where it fell under 4.5:1 as text. */
 html[data-theme='magi-gendo'] { --accent-2: #e65860; --violet-2: #e65860; }
+
+/* ===== Evangelion Ultima: black and white. Light surfaces, black accents; every role colour is a shade of grey.
+   Meaning is never carried by colour alone: warnings and errors also say so in words and in bold. ===== */
+html[data-theme='ultima'] { color-scheme: light;
+  --bg: #f4f4f4; --bg-1: #ffffff; --bg-2: #ededed; --bg-3: #e2e2e2; --scrim: rgba(0, 0, 0, .5);
+  --line: #e0e0e0; --line-2: #cfcfcf; --line-3: #a8a8a8;
+  --text: #0a0a0a; --text-2: #333333; --text-3: #595959; --text-inverse: #ffffff;
+  --accent: #0a0a0a; --accent-hover: #2b2b2b; --accent-2: #0a0a0a; --accent-dim: rgba(0, 0, 0, .07); --accent-line: rgba(0, 0, 0, .55); --on-accent: #ffffff;
+  --violet: #0a0a0a; --violet-2: #0a0a0a; --violet-dim: rgba(0, 0, 0, .07); --violet-line: rgba(0, 0, 0, .55);
+  --orange: #262626; --orange-dim: rgba(0, 0, 0, .06); --orange-line: rgba(0, 0, 0, .45);
+  --red: #000000; --ok: #3d3d3d; --warn: #2e2e2e; --cyan: #4a4a4a;
+  --nx-second: #0a0a0a; --nx-magi: #bdbdbd; --nx-deep-c: #ededed; --nx-base-c: #ffffff; --nx-ink-c: #0a0a0a; --nx-sub-c: #4a4a4a; --nx-dim-c: #8c8c8c; }
+html[data-theme='ultima'] ::selection { background: #0a0a0a; color: #ffffff; }
+/* Light-surface colours that other light themes draw in red, teal or orange: grey and black here. */
+html[data-theme='ultima'] :is(.eva-count-row .eva-num, .work-subj b, .work-subj span, .res-next.urgent, .res-overdue, .overdue, .lib-warn, .eva-cal-next .k.ph, .eva-cal-next .k.au) { color: #0a0a0a; }
+html[data-theme='ultima'] :is(.cal-hol.ph, .cal-cell.out .cal-hol.ph) { color: #0a0a0a; background: rgba(0, 0, 0, .08); font-weight: 600; }
+html[data-theme='ultima'] :is(.cal-hol.au, .cal-cell.out .cal-hol.au) { color: #333333; background: transparent; border: 1px solid #a8a8a8; }
+html[data-theme='ultima'] .cal-cell.ph-reg { background: repeating-linear-gradient(135deg, #ffffff 0 7px, #f0f0f0 7px 14px); }
+html[data-theme='ultima'] .st-self { color: #0a0a0a; border-color: #0a0a0a; background: rgba(0, 0, 0, .05); }
+html[data-theme='ultima'] :is(.limit.over, .field-error, .error, [role='alert']) { font-weight: 600; }
+/* Literature matrix: the four column tones become four greys, from black to mid grey. */
+html[data-theme='ultima'] .lm-c0 { --tone: #0a0a0a; } html[data-theme='ultima'] .lm-c1 { --tone: #5c5c5c; }
+html[data-theme='ultima'] .lm-c2 { --tone: #2e2e2e; } html[data-theme='ultima'] .lm-c3 { --tone: #8a8a8a; }
+html[data-theme='ultima'] img.theme-tint, html[data-theme='ultima'] .swatch-tint { filter: grayscale(1); }
+/* Evangelion Ultima: parts drawn with fixed colours (lamps, readouts, calendar markers, timer, status badges) and every
+   animation go black, white and grey too. Pictures you add (moodboard, CV photo, captures) keep their own colours,
+   and the theme previews in Settings keep theirs. */
+html[data-theme='ultima'] { --tmr-hi: #0a0a0a; --nx-dim-c: #6b6b6b; }
+html[data-theme='ultima'] .lamp { border-color: #a8a8a8; color: #595959; box-shadow: none !important; }
+html[data-theme='ultima'] .lamp.nominal.on { background: #0a0a0a; color: #ffffff; border-color: #0a0a0a; }
+html[data-theme='ultima'] .lamp.caution.on { background: #ffffff; color: #0a0a0a; border: 2px solid #0a0a0a; }
+html[data-theme='ultima'] .lamp.danger.on { background: #000000; color: #ffffff; border: 2px solid #000000; outline: 2px solid #000000; outline-offset: 2px; }
+html[data-theme='ultima'] .work-val { color: #0a0a0a; } html[data-theme='ultima'] .work-val.caution { color: #3d3d3d; }
+html[data-theme='ultima'] .work-val.danger { color: #000000; font-weight: 700; }
+html[data-theme='ultima'] :is(.cal-ev, .cal-hol, .cal-cell .ph, .cal-cell .au, .cal-cell .est, .cal-legend i, [class^='k-'], [class*=' k-'],
+  .tmr-segs i, .tmr-wave, .tmr-hazard, .tmr-rings, .tmr-eq, .sc-lamp, .sc-tag, .sc-summary, .um-alert-box, .um-op, .unit-monitor svg, .unit-strip svg, .mode-chip .dot,
+  .route-sweep, .route-tint, .skeleton) { filter: grayscale(1); }
+html[data-theme='ultima'] .tmr.down { animation-name: tmr-down-mono; }
+@keyframes tmr-down-mono { 50% { box-shadow: inset 0 0 120px rgba(0, 0, 0, .22); } }
+/* The System Timer, its top-bar chip, the warning strip and the SYSTEM DOWN alert draw their final-minute reds and
+   ambers in fixed colours: shown in black and grey here, with extra contrast so the alarm still stands out. */
+html[data-theme='ultima'] :is(.tmr, .tmr-chip, .tmr-warn, .modal.tmr-down) { filter: grayscale(1) contrast(1.35); }
+/* Holidays on the Nexus calendar and in the day panel: regular holidays black, special days grey. */
+html[data-theme='ultima'] .eva-cal-grid .c.ph { box-shadow: inset 0 -3px 0 #0a0a0a; }
+html[data-theme='ultima'] .eva-cal-grid .c.au { box-shadow: inset 0 -3px 0 #8a8a8a; }
+html[data-theme='ultima'] .eva-cal-grid .c.ph.au { box-shadow: inset 0 -3px 0 #0a0a0a, inset 0 -6px 0 #8a8a8a; }
+html[data-theme='ultima'] .cal-day-hol { border-left-color: #0a0a0a; background: rgba(0, 0, 0, .05); }
+html[data-theme='ultima'] .cal-day-hol.au { border-left-color: #8a8a8a; background: rgba(0, 0, 0, .03); }
+/* Background glows drawn in violet and magenta for the dark schemes: plain grey surfaces here. */
+html[data-theme='ultima'] .main { background: var(--bg); }
+html[data-theme='ultima'] .nexus-page { background: var(--bg); --nx-magenta: #0a0a0a; }
+html[data-theme='ultima'] .auth-hero { background: var(--bg-2); }
+/* No coloured glows in black and white: text keeps crisp edges. */
+html[data-theme='ultima'] * { text-shadow: none !important; }
+html[data-theme='ultima'] :is([class^='sup-'], [class*=' sup-']) { filter: grayscale(1); }

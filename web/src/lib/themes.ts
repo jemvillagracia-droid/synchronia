@@ -6,6 +6,7 @@ export const THEMES: Theme[] = [
   { key: 'black-silver', label: 'Black and silver', note: 'Dark · neon accents', swatch: ['#040404', '#4b5563', '#d4d8de'] },
   { key: 'light', label: 'Light', note: 'Light surfaces, violet accent', swatch: ['#ffffff', '#6d28d9', '#efedf6'], tone: 'light' },
   { key: 'sepia', label: 'Sepia', note: 'Warm paper tones for long reading', swatch: ['#fbf6ea', '#6b3fa0', '#efe5cf'], tone: 'light' },
+  { key: 'ultima', label: 'Evangelion Ultima', note: 'Black and white · light surfaces, black accents', swatch: ['#ffffff', '#0a0a0a', '#e4e4e4'], tone: 'light' },
   { key: 'magi', label: 'Default MAGI', note: 'The MAGI System default · green phosphor', group: 'MAGI', swatch: ['#05070a', '#33ff99', '#ff8a3d'], tone: 'dark' },
   { key: 'magi-mari', label: 'Mari Illustrious Makinami', note: 'Neon pink and lime', group: 'MAGI-CHARACTER', swatch: ['#0a0508', '#c6ff1a', '#ff2fb0'], tone: 'dark' },
   { key: 'magi-asuka', label: 'Asuka Langley Soryu', note: 'Flame red and gold', group: 'MAGI-CHARACTER', swatch: ['#0a0604', '#ffcc33', '#ff2b2b'], tone: 'dark' },

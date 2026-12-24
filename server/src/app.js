@@ -32,7 +32,7 @@ const MODES = ['instructor', 'researcher', 'faculty_development'];
 
 // Accent themes retired in 1.5.2 (a MAGI palette matches each): saved choices move to the match.
 const RETIRED_THEMES = { 'violet-green': 'magi-eva01', 'crimson-orange': 'magi-gendo', 'orange-white': 'magi-eva00', 'blue-white': 'magi-eva03', 'pink-green': 'magi-eva08', 'steel-grey': 'magi-eva03' };
-const THEMES = ['violet', 'black-silver', 'light', 'sepia', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
+const THEMES = ['violet', 'black-silver', 'light', 'sepia', 'ultima', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
 
 function stripNul(v, depth = 0) {
   if (typeof v === 'string') return v.includes('\u0000') ? v.replace(/\u0000/g, '') : v;
