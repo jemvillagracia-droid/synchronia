@@ -120,7 +120,7 @@ function blockToDocx(n, ctx) {
   const align = DOCX_ALIGN[n.attrs?.textAlign];
   switch (n.type) {
     case 'paragraph':
-      return [new Paragraph({ alignment: align, spacing: { after: ctx.inCell ? 20 : 100 }, indent: ctx.quote ? { left: 567 } : undefined, children: runs(n.content, { size: ctx.size, bold: ctx.bold || undefined }) })];
+      return [new Paragraph({ alignment: align, spacing: { after: ctx.inCell ? 20 : 100 }, indent: n.attrs?.hanging ? { left: 720, hanging: 720 } : ctx.quote ? { left: 567 } : undefined, children: runs(n.content, { size: ctx.size, bold: ctx.bold || undefined }) })];
     case 'heading':
       return [new Paragraph({ alignment: align, keepNext: true, spacing: { before: n.attrs.level === 1 ? 240 : 180, after: 80 },
         children: runs(n.content, { bold: true, size: HEAD_SIZE[n.attrs.level] || 22 }) })];
@@ -232,7 +232,7 @@ function blockHtml(n, image) {
       const just = { center: 'center', right: 'right' }[n.attrs.align] || 'left';
       return `<div style="text-align:${just}"><img src="data:${img.mime};base64,${img.data.toString('base64')}" alt="${esc(n.attrs.alt || '')}" style="max-width:100%;${n.attrs.width ? `width:${n.attrs.width}%;` : ''}"></div>`;
     }
-    case 'paragraph': return `<p${st}>${inlineHtml(n.content) || '&nbsp;'}</p>`;
+    case 'paragraph': return `<p${n.attrs?.hanging ? ' style="padding-left:0.5in;text-indent:-0.5in"' : st}>${inlineHtml(n.content) || '&nbsp;'}</p>`;
     case 'heading': return `<h${n.attrs.level}${st}>${inlineHtml(n.content)}</h${n.attrs.level}>`;
     case 'horizontalRule': return '<hr>';
     case 'blockquote': return `<blockquote>${kids()}</blockquote>`;

@@ -69,7 +69,7 @@ test('matrix export follows the shown fields and lists measures one per line', a
   const r = await call('POST', '/research/literature/matrix/export', { format: 'xlsx' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const { out } = await xlsxRows(r.body.id);
-  assert.deepEqual(out[0], ['Reference (APA 7)', 'Year', 'Sample', 'Design', 'Measures', 'Key findings', 'Limitations', 'Relevance to my research', 'Coding status', 'DOI / link'].slice(0, out[0].length));
+  assert.deepEqual(out[0], ['Reference (APA 7th)', 'Year', 'Sample', 'Design', 'Measures', 'Key findings', 'Limitations', 'Relevance to my research', 'Coding status', 'DOI / link'].slice(0, out[0].length));
   const row = out.find((x) => /Procedural justice/.test(x[0]));
   assert.equal(row[4], 'Procedural justice\nLegitimacy');
   const w = await call('POST', '/research/literature/matrix/export', { format: 'docx' });

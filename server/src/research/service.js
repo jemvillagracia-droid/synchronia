@@ -5,6 +5,7 @@ import { HttpError, audit, create, update, get as getRecord, getResource, reinde
 import { tx, inChunks } from '../db.js';
 import { sanitize, wordCount, plainText, para } from '../richdoc.js';
 import { plural } from '../text.js';
+import { STYLE_KEYS, EXCHANGE, STYLES, cite, citeParts, exchange, savedRefs, NUMBERED, refParts as refPartsFor, allStyles, toHtml } from './cite.js';
 
 const now = () => new Date().toISOString();
 const today = () => now().slice(0, 10);
@@ -337,8 +338,9 @@ export function researchStats(db, userId, { years: span = 6 } = {}) {
     decided, accepted, in_review: (subStatus.submitted || 0) + (subStatus.under_review || 0) + (subStatus.revision_required || 0) };
 
   const cols = matrixColumns(db, userId);
+  const fc = filledSql(cols);
   const lit = { total: 0, fully_coded: 0, in_progress: 0, not_started: 0 };
-  for (const r of db.prepare('SELECT * FROM literature WHERE user_id = ? AND deleted_at IS NULL').iterate(userId)) { lit.total++; lit[codingStatus(r, cols)]++; }
+  for (const r of db.prepare(`SELECT ${codingCase(fc)} AS c, COUNT(*) n FROM literature l WHERE l.user_id = ? AND l.deleted_at IS NULL GROUP BY c`).all(userId)) { lit[r.c] = r.n; lit.total += r.n; }
   lit.themes = all("SELECT theme AS k, COUNT(*) n FROM literature WHERE user_id = ? AND deleted_at IS NULL AND theme IS NOT NULL AND theme <> '' GROUP BY theme ORDER BY n DESC, theme LIMIT 6").map((r) => ({ label: r.k, count: r.n }));
 
   const vRows = all('SELECT year, status, role, validation_types, sample_size FROM instrument_validations WHERE user_id = ? AND deleted_at IS NULL');
@@ -464,7 +466,7 @@ export const MATRIX_BUILTINS = [
   { key: 'sample', label: 'Sample' }, { key: 'design', label: 'Design' }, { key: 'measures', label: 'Measures', list: true },
   { key: 'findings', label: 'Key findings' }, { key: 'objectives', label: 'Objectives' }, { key: 'methodology', label: 'Methodology' },
   { key: 'limitations', label: 'Limitations' }, { key: 'relevance', label: 'Relevance to my research' }, { key: 'theme', label: 'Theme' },
-  { key: 'notes', label: 'Notes' },
+  { key: 'notes', label: 'Notes' }, { key: 'reference', label: 'Reference', computed: true },
 ];
 const MATRIX_DEFAULT = ['sample', 'design', 'measures', 'findings', 'limitations', 'relevance'];
 export function matrixColumns(db, userId) {
@@ -472,7 +474,7 @@ export function matrixColumns(db, userId) {
   if (!Array.isArray(saved)) return MATRIX_BUILTINS.map((b) => ({ ...b, custom: false, visible: MATRIX_DEFAULT.includes(b.key) }))
     .sort((a, b) => (b.visible - a.visible) || (MATRIX_DEFAULT.indexOf(a.key) - MATRIX_DEFAULT.indexOf(b.key)));
   const out = saved.filter((c) => c && (c.custom || MATRIX_BUILTINS.some((b) => b.key === c.key)))
-    .map((c) => { const b = MATRIX_BUILTINS.find((x) => x.key === c.key); return { key: c.key, label: c.custom ? c.label : (c.label || b.label), list: !!(b ? b.list : c.list), custom: !!c.custom, visible: c.visible !== false }; });
+    .map((c) => { const b = MATRIX_BUILTINS.find((x) => x.key === c.key); return { key: c.key, label: c.custom ? c.label : (c.label || b.label), list: !!(b ? b.list : c.list), custom: !!c.custom, visible: c.visible !== false, ...(b?.computed ? { computed: true } : {}) }; });
   for (const b of MATRIX_BUILTINS) if (!out.some((c) => c.key === b.key)) out.push({ ...b, list: !!b.list, custom: false, visible: false });
   return out;
 }
@@ -502,13 +504,14 @@ export function saveMatrixColumns(db, userId, list) {
   return { columns: matrixColumns(db, userId) };
 }
 /** The value of one matrix field for a source (custom fields come from custom_json). */
-export const matrixValue = (l, c) => {
+export const matrixValue = (l, c, style) => {
+  if (c.key === 'reference') return cite(l, style || 'apa7');
   if (!c.custom) return l[c.key] == null ? '' : String(l[c.key]);
   const o = typeof l.custom_json === 'string' ? parse(l.custom_json, {}) : (l.custom_json || {});
   return o && o[c.key] != null ? String(o[c.key]) : '';
 };
 export function codingStatus(l, columns) {
-  const shown = columns.filter((c) => c.visible);
+  const shown = columns.filter((c) => c.visible && !c.computed);
   const filled = shown.filter((c) => matrixValue(l, c).trim()).length;
   return filled === 0 ? 'not_started' : filled === shown.length ? 'fully_coded' : 'in_progress';
 }
@@ -531,85 +534,147 @@ export function validationRegister(db, userId, { year } = {}) {
   return { years: counts.map((c) => ({ year: c.year, count: c.n })), total: counts.reduce((a, c) => a + c.n, 0), year: y, items };
 }
 
-export function literatureList(db, userId, { project_id: projectId, q, theme, year, all = false } = {}) {
+/** SQL for how many of the shown matrix fields a source has filled (computed fields such as Reference don't count). */
+function filledSql(columns) {
+  const shown = columns.filter((c) => c.visible && !c.computed);
+  const cell = (c) => (c.custom
+    ? (/^[a-z0-9_]+$/.test(c.key) ? `trim(coalesce(json_extract(l.custom_json, '$.${c.key}'), ''))` : "''")
+    : (/^[a-z_]+$/.test(c.key) ? `trim(coalesce(l.${c.key}, ''))` : "''"));
+  return { n: shown.length, sql: shown.length ? shown.map((c) => `(CASE WHEN ${cell(c)} <> '' THEN 1 ELSE 0 END)`).join(' + ') : '0' };
+}
+export const citeStyle = (db, userId) => { const v = settingsRow(db, userId).cite_style; return STYLE_KEYS.includes(v) ? v : 'apa7'; };
+export function setCiteStyle(db, userId, style) {
+  if (!STYLE_KEYS.includes(style)) throw new HttpError(422, 'Choose a reference style from the list.');
+  db.prepare("INSERT INTO research_settings (user_id, cite_style) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET cite_style = excluded.cite_style, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')").run(userId, style);
+  return { style };
+}
+/** Save (or clear, with empty text) the reference written by hand for one style of one source. */
+export function saveReference(db, userId, id, { style, text } = {}) {
+  if (!STYLE_KEYS.includes(style)) throw new HttpError(422, 'Choose a reference style from the list.');
+  const row = db.prepare('SELECT id, saved_refs_json FROM literature WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(Number(id), userId);
+  if (!row) throw new HttpError(404, 'That source no longer exists.');
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (t.length > 4000) throw new HttpError(422, 'A reference can be at most 4,000 characters.');
+  const refs = { ...savedRefs(row) };
+  if (t) refs[style] = t; else delete refs[style];
+  const json = Object.keys(refs).length ? JSON.stringify(refs) : null;
+  db.prepare("UPDATE literature SET saved_refs_json = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ? AND user_id = ?").run(json, row.id, userId);
+  audit(db, userId, 'literature', row.id, 'update', t ? `Saved the ${STYLES.find((x) => x.key === style).label} reference` : `Went back to the generated ${STYLES.find((x) => x.key === style).label} reference`);
+  return { id: row.id, saved_refs_json: refs };
+}
+
+/** One source in every style: generated text, rich HTML for copying, and any reference saved by hand. */
+export function sourceReferences(db, userId, id) {
+  const row = db.prepare('SELECT * FROM literature WHERE id = ? AND user_id = ? AND deleted_at IS NULL').get(Number(id), userId);
+  if (!row) throw new HttpError(404, 'That source no longer exists.');
+  return { id: row.id, style: citeStyle(db, userId), styles: allStyles(row) };
+}
+/** WHERE clause for the literature filters (shared by the matrix, its export and reference lists). */
+function litWhere(userId, { project_id: projectId, q, theme, year, ids } = {}) {
   const where = ['l.user_id = ?', 'l.deleted_at IS NULL'];
   const args = [userId];
   if (projectId) { where.push('l.id IN (SELECT literature_id FROM research_project_literature WHERE project_id = ?)'); args.push(Number(projectId)); }
   if (theme) { where.push('l.theme = ?'); args.push(String(theme)); }
   if (year) { where.push('l.year = ?'); args.push(String(year).slice(0, 20)); }
-  if (q) { where.push("(l.title LIKE ? OR l.authors LIKE ? OR l.tags LIKE ? OR l.source LIKE ? OR l.findings LIKE ? OR l.relevance LIKE ? OR l.measures LIKE ? OR l.sample LIKE ?)"); const like = `%${String(q).slice(0, 100)}%`; args.push(like, like, like, like, like, like, like, like); }
-  const rows = db.prepare(`SELECT l.*, (SELECT group_concat(project_id) FROM research_project_literature WHERE literature_id = l.id) AS project_ids
-    FROM literature l WHERE ${where.join(' AND ')} ORDER BY COALESCE(l.year, '0') DESC, l.title${all ? '' : ' LIMIT 1000'}`).all(...args);
-  const total = all || rows.length < 1000 ? rows.length : db.prepare(`SELECT COUNT(*) n FROM literature l WHERE ${where.join(' AND ')}`).get(...args).n;
+  if (ids) { const list = String(ids).split(',').map(Number).filter(Number.isInteger).slice(0, 50000); where.push(`l.id IN (${list.map(() => '?').join(',') || 'NULL'})`); args.push(...list); }
+  if (q) { where.push("(l.title LIKE ? OR l.authors LIKE ? OR l.tags LIKE ? OR l.source LIKE ? OR l.findings LIKE ? OR l.relevance LIKE ? OR l.measures LIKE ? OR l.sample LIKE ? OR l.doi LIKE ?)"); const like = `%${String(q).slice(0, 100)}%`; args.push(like, like, like, like, like, like, like, like, like); }
+  return { where, args };
+}
+const CODING_KEYS = ['not_started', 'in_progress', 'fully_coded'];
+// Coding counts read every matching source (about half a second for 300,000), so they are kept until anything in
+// the database changes: turning pages, or coming back to the matrix, is then instant. total_changes() moves with
+// every write on this connection (the app has one), so a stale count is never shown.
+const countCache = new Map();
+function countsFor(db, sql, args) {
+  const key = `${db.prepare('SELECT total_changes() n').get().n}\u0001${sql}\u0001${JSON.stringify(args)}`;
+  const hit = countCache.get(key);
+  if (hit) return { ...hit };
+  const counts = { not_started: 0, in_progress: 0, fully_coded: 0 };
+  for (const r of db.prepare(sql).all(...args)) counts[r.c] = r.n;
+  if (countCache.size > 50) countCache.delete(countCache.keys().next().value);
+  countCache.set(key, counts);
+  return { ...counts };
+}
+const codingCase = (f) => `CASE WHEN (${f.sql}) = 0 THEN 'not_started' WHEN (${f.sql}) >= ${f.n} THEN 'fully_coded' ELSE 'in_progress' END`;
+// Newest year first (sources without a year come last), then by title. Matches ix_literature_order, so even page
+// 3,000 of a 300,000-source library is read straight from the index instead of sorting every row.
+const ORDER = 'ORDER BY l.year DESC, l.title, l.id';
+
+/**
+ * Sources for the matrix, a page at a time (100 by default), newest year first. Counts per coding status are for
+ * every source that matches the filters, so the numbers stay right however large the library is. With all: true
+ * every matching source is returned (used by exports and reference lists).
+ */
+export function literatureList(db, userId, { status, page = 1, per = 100, all = false, ...filters } = {}) {
   const columns = matrixColumns(db, userId);
+  const style = citeStyle(db, userId);
+  const f = filledSql(columns);
+  const { where, args } = litWhere(userId, filters);
+  const coding = codingCase(f);
+  const counts = countsFor(db, `SELECT ${coding} AS c, COUNT(*) n FROM literature l WHERE ${where.join(' AND ')} GROUP BY c`, args);
+  const matching = counts.not_started + counts.in_progress + counts.fully_coded;
+  const st = CODING_KEYS.includes(status) ? status : '';
+  const w = st ? [...where, `(${coding}) = ?`] : where; const a = st ? [...args, st] : args;
+  const shownTotal = st ? counts[st] : matching;
+  const size = all ? shownTotal : Math.min(500, Math.max(10, Number(per) || 100));
+  const pages = Math.max(1, Math.ceil(shownTotal / size));
+  const pg = all ? 1 : Math.min(pages, Math.max(1, Math.floor(Number(page) || 1)));
+  const rows = db.prepare(`SELECT l.*, ${coding} AS coding, (SELECT group_concat(project_id) FROM research_project_literature WHERE literature_id = l.id) AS project_ids
+    FROM literature l WHERE ${w.join(' AND ')} ${ORDER}${all ? '' : ' LIMIT ? OFFSET ?'}`).all(...a, ...(all ? [] : [size, (pg - 1) * size]));
   return {
-    total, columns,
-    items: rows.map((r) => ({ ...r, custom_json: parse(r.custom_json, {}), project_ids: r.project_ids ? String(r.project_ids).split(',').map(Number) : [], apa: apa(r), coding: codingStatus(r, columns) })),
+    total: matching, shown: shownTotal, counts, page: pg, per: size, pages, columns, style,
+    items: rows.map((r, i) => ({ ...r, custom_json: parse(r.custom_json, {}), saved_refs_json: parse(r.saved_refs_json, {}), project_ids: r.project_ids ? String(r.project_ids).split(',').map(Number) : [], ref: cite(r, style, (pg - 1) * size + i + 1), ref_html: toHtml(refPartsFor(r, style, (pg - 1) * size + i + 1)), apa: cite(r, 'apa7') })),
     years: db.prepare("SELECT DISTINCT year FROM literature WHERE user_id = ? AND deleted_at IS NULL AND year IS NOT NULL AND year <> '' ORDER BY year DESC").all(userId).map((r) => r.year),
     themes: db.prepare("SELECT DISTINCT theme FROM literature WHERE user_id = ? AND deleted_at IS NULL AND theme IS NOT NULL AND theme <> '' ORDER BY theme").all(userId).map((r) => r.theme),
   };
 }
+/** Every matching source, one at a time (exports of very large libraries), with its coding status. */
+export function* literatureRows(db, userId, { status, ...filters } = {}) {
+  const columns = matrixColumns(db, userId);
+  const f = filledSql(columns);
+  const { where, args } = litWhere(userId, filters);
+  const coding = codingCase(f);
+  const st = CODING_KEYS.includes(status) ? status : '';
+  const w = st ? [...where, `(${coding}) = ?`] : where; const a = st ? [...args, st] : args;
+  for (const r of db.prepare(`SELECT l.*, ${coding} AS coding FROM literature l WHERE ${w.join(' AND ')} ${ORDER}`).iterate(...a)) yield { ...r, custom_json: parse(r.custom_json, {}) };
+}
+export function literatureCount(db, userId, { status, ...filters } = {}) {
+  const f = filledSql(matrixColumns(db, userId));
+  const { where, args } = litWhere(userId, filters);
+  const st = CODING_KEYS.includes(status) ? status : '';
+  return db.prepare(`SELECT COUNT(*) n FROM literature l WHERE ${[...where, ...(st ? [`(${codingCase(f)}) = ?`] : [])].join(' AND ')}`).get(...args, ...(st ? [st] : [])).n;
+}
 
-// APA 7 reference (plain text; italics are applied in Word output via apaParts).
-function personAPA(name) {
-  const n = String(name).trim().replace(/\s+/g, ' ');
-  if (!n) return '';
-  if (/^[\p{Lu}\d][^,]*\b(University|Institute|Department|Organization|Organisation|Association|Commission|Council|Agency|Ministry|Office)\b/u.test(n)) return n;
-  let last; let given;
-  if (n.includes(',')) [last, given] = n.split(',').map((x) => x.trim());
-  else { const parts = n.split(' '); last = parts.pop(); given = parts.join(' '); }
-  const initials = String(given || '').split(/[\s.-]+/).filter(Boolean).map((g) => `${g[0].toUpperCase()}.`).join(' ');
-  return initials ? `${last}, ${initials}` : last;
-}
-export function authorsAPA(authors) {
-  const list = String(authors || '').split(/\s*;\s*|\s+and\s+|\s*&\s*/i).map((a) => a.trim()).filter(Boolean)
-    .flatMap((a) => (a.split(',').length > 2 ? a.split(/,\s*(?=[^,]+,)/) : [a])).map(personAPA).filter(Boolean);
-  if (!list.length) return '';
-  if (list.length === 1) return list[0];
-  if (list.length <= 20) return `${list.slice(0, -1).join(', ')}, & ${list[list.length - 1]}`;
-  return `${list.slice(0, 19).join(', ')}, . . . ${list[list.length - 1]}`;
-}
-export function apaParts(l) {
-  const who = authorsAPA(l.authors);
-  const year = l.year ? `(${l.year}).` : '(n.d.).';
-  const doi = l.doi ? ` https://doi.org/${cleanDoi(l.doi)}` : l.url ? ` ${l.url}` : '';
-  const end = (s) => (s && !/[.?!]$/.test(s) ? `${s}.` : s);
-  if (['book', 'thesis', 'report'].includes(l.item_type)) {
-    return [{ t: `${who ? `${who} ` : ''}${year} ` }, { t: end(l.title), i: true }, { t: `${l.publisher ? ` ${end(l.publisher)}` : ''}${doi}` }];
-  }
-  const volIssue = [l.volume, l.issue ? `(${l.issue})` : ''].join('');
-  const tail = [volIssue, l.pages].filter(Boolean).join(', ');
-  return [{ t: `${who ? `${who} ` : ''}${year} ${end(l.title)} ` }, { t: l.source || '', i: true }, { t: `${tail ? `, ${tail}` : ''}${l.source || tail ? '.' : ''}${doi}` }];
-}
-export const apa = (l) => apaParts(l).map((p) => p.t).join('').replace(/\s+/g, ' ').trim();
+// APA 7 (kept for older callers; every style lives in cite.js).
+export function authorsAPA(authors) { const p = citeParts({ authors, title: 'x', year: '1' }, 'apa7'); const t = p.map((x) => x.t).join(''); return t.slice(0, t.indexOf(' (1)')).replace(/\.$/, (m) => (/\b\p{Lu}\.$/u.test(t.slice(0, t.indexOf(' (1)'))) ? m : '')); }
+export const apaParts = (l) => refPartsFor(l, 'apa7');
+export const apa = (l) => cite(l, 'apa7');
 
-export function citations(db, userId, { project_id: projectId, format = 'apa', ids } = {}) {
-  let items = literatureList(db, userId, { project_id: projectId, all: true }).items;
-  if (ids) { const want = new Set(String(ids).split(',').map(Number)); items = items.filter((i) => want.has(i.id)); }
-  items.sort((a, b) => apa(a).localeCompare(apa(b)));
-  if (format === 'apa') return { mime: 'text/plain', ext: 'txt', body: items.map(apa).join('\n\n') };
-  const authorsList = (a) => String(a || '').split(/\s*;\s*|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
-  if (format === 'ris') {
-    const TY = { journal_article: 'JOUR', book: 'BOOK', book_chapter: 'CHAP', conference_paper: 'CPAPER', thesis: 'THES', report: 'RPRT', web: 'ELEC', other: 'GEN' };
-    return { mime: 'application/x-research-info-systems', ext: 'ris', body: items.map((l) => [
-      `TY  - ${TY[l.item_type] || 'GEN'}`, ...authorsList(l.authors).map((a) => `AU  - ${a}`), `TI  - ${l.title}`, l.year && `PY  - ${l.year}`, l.source && `T2  - ${l.source}`,
-      l.volume && `VL  - ${l.volume}`, l.issue && `IS  - ${l.issue}`, l.pages && `SP  - ${l.pages}`, l.publisher && `PB  - ${l.publisher}`, l.doi && `DO  - ${cleanDoi(l.doi)}`, l.url && `UR  - ${l.url}`,
-      l.abstract && `AB  - ${l.abstract.replace(/\s+/g, ' ')}`, 'ER  - '].filter(Boolean).join('\r\n')).join('\r\n\r\n') };
+/** A reference list in any style (text, sorted as the style wants) or a reference-manager file. Built row by row
+ *  so a library of hundreds of thousands of sources stays quick. */
+export function citations(db, userId, { project_id: projectId, format, ids, q, theme, year, status } = {}) {
+  const fmt = format || citeStyle(db, userId);
+  const filters = { project_id: projectId, ids, q, theme, year, status };
+  const ex = EXCHANGE.find((e) => e.key === fmt);
+  if (ex) {
+    const rows = [...literatureRows(db, userId, filters)];
+    return { mime: ex.mime, ext: ex.ext, body: exchange(rows, fmt) };
   }
-  if (format === 'bibtex') {
-    const TY = { journal_article: 'article', book: 'book', book_chapter: 'incollection', conference_paper: 'inproceedings', thesis: 'phdthesis', report: 'techreport' };
-    const esc = (s) => String(s).replace(/[{}\\]/g, '');
-    const used = new Set();
-    return { mime: 'application/x-bibtex', ext: 'bib', body: items.map((l) => {
-      const first = (authorsList(l.authors)[0] || 'anon').split(',')[0].split(' ').pop().toLowerCase().replace(/[^a-z]/g, '') || 'ref';
-      let key = `${first}${l.year || 'nd'}`; for (let i = 0; used.has(key); i += 1) key = `${first}${l.year || 'nd'}${String.fromCharCode(97 + i)}`; used.add(key);
-      const f = [['author', authorsList(l.authors).join(' and ')], ['title', l.title], ['year', l.year], [l.item_type === 'journal_article' ? 'journal' : 'booktitle', l.source],
-        ['volume', l.volume], ['number', l.issue], ['pages', l.pages], ['publisher', l.publisher], ['doi', l.doi && cleanDoi(l.doi)], ['url', l.url]].filter(([, v]) => v);
-      return `@${TY[l.item_type] || 'misc'}{${key},\n${f.map(([k, v]) => `  ${k} = {${esc(v)}}`).join(',\n')}\n}`;
-    }).join('\n\n') };
-  }
-  throw new HttpError(422, 'Choose APA, RIS or BibTeX');
+  if (fmt === 'apa') return citations(db, userId, { ...filters, format: 'apa7' });
+  if (!STYLE_KEYS.includes(fmt)) throw new HttpError(422, 'Choose a reference style or a reference-manager format from the list.');
+  const list = referenceList(db, userId, fmt, filters);
+  return { mime: 'text/plain; charset=utf-8', ext: 'txt', body: list.map((r) => r.text).join('\n\n') };
 }
+/** Sorted references in a style: alphabetical for author-date and author-page styles, numbered in list order for
+ *  the numbered styles (IEEE, Vancouver, AMA, ACS). */
+export function referenceList(db, userId, style, filters = {}) {
+  const numbered = NUMBERED.has(style);
+  const out = [];
+  for (const r of literatureRows(db, userId, filters)) out.push({ row: r, key: numbered ? '' : cite(r, style).toLocaleLowerCase() });
+  if (!numbered) out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return out.map((o, i) => ({ id: o.row.id, n: i + 1, row: o.row, text: cite(o.row, style, i + 1) }));
+}
+export { STYLES as REFERENCE_STYLES, EXCHANGE as REFERENCE_EXCHANGE, citeParts };
 
 // ───────────── Instruments ─────────────
 

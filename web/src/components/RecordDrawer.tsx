@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Overlay } from './Overlay';
 import { Icon } from './Icon';
+import { ReferencePanel } from './ReferencePanel';
 import { Field, SpecInput, isLongField } from './Field';
 import { api, ApiError, dataChanged } from '../lib/api';
 import { fmtDate, fmtDateTime, humanize } from '../lib/format';
@@ -183,6 +184,7 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
               return (
                 <Field key={name} label={labelFor(type, name)} required={f.required} error={errors[name]} className={isLongField(name, f) ? 'span-2' : ''} hint={hint}>
                   <SpecInput name={name} spec={f} value={draft[name]} refOptions={refOptions[name]} placeholder={FORMS[type]?.placeholders?.[name]}
+                    tidyPaste={type === 'literature' && !['url', 'doi'].includes(name)} listField={type === 'literature' && name === 'measures'}
                     onChange={(v) => setDraft((d) => ({ ...d, [name]: v }))} />
                 </Field>
               );
@@ -334,6 +336,7 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
                       </dl>
                     </section>
                   ))}
+                  {type === 'literature' && id && <ReferencePanel id={id} version={String(row?.updated_at ?? '')} />}
                 </>
               )}
               {tab === 'details' && editing && form}

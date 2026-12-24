@@ -42,7 +42,7 @@ test('APA 7 author and reference formatting', () => {
   assert.equal(authorsAPA('Santos, Maria Clara; Reyes, Juan'), 'Santos, M. C., & Reyes, J.');
   assert.equal(authorsAPA('Maria Santos and Juan dela Reyes'), 'Santos, M., & Reyes, J. D.', 'without a comma the last word is taken as the family name');
   assert.equal(apa({ item_type: 'journal_article', authors: 'Cruz, Ana', year: '2021', title: 'Inclusive classrooms', source: 'Journal of Education', volume: '12', issue: '3', pages: '45-60', doi: 'https://doi.org/10.1000/xyz' }),
-    'Cruz, A. (2021). Inclusive classrooms. Journal of Education, 12(3), 45-60. https://doi.org/10.1000/xyz');
+    'Cruz, A. (2021). Inclusive classrooms. Journal of Education, 12(3), 45–60. https://doi.org/10.1000/xyz');
   assert.equal(apa({ item_type: 'book', authors: 'Dewey, John', year: '1916', title: 'Democracy and education', publisher: 'Macmillan' }), 'Dewey, J. (1916). Democracy and education. Macmillan.');
   assert.deepEqual(progressOf([{ status: 'done' }, { status: 'pending' }, { status: 'skipped' }]), { done: 1, total: 2, pct: 50 });
   assert.deepEqual(progressOf([]), { done: 0, total: 0, pct: null });
@@ -395,8 +395,14 @@ test('scale: the board builds only the newest cards per stage, the Projects tab 
   const insert = db.prepare("INSERT INTO literature (user_id, title, year) VALUES ((SELECT id FROM users LIMIT 1), ?, '2001')");
   for (let i = 0; i < 1100; i++) insert.run(`Bulk reference number ${i}`);
   const lit = (await call('GET', '/research/literature?all=1')).body;
-  assert.equal(lit.items.length, 1000, 'the screen list stays capped even if asked for all');
-  assert.ok(lit.total >= 1100);
+  assert.equal(lit.items.length, 100, 'the screen list pages (100 a page) even if asked for all');
+  assert.ok(lit.total >= 1100 && lit.pages === Math.ceil(lit.total / 100));
+  const last = (await call('GET', `/research/literature?page=${lit.pages}`)).body;
+  assert.equal(last.items.length, lit.total - (lit.pages - 1) * 100, 'the last page is reachable and holds the rest');
+  assert.equal((await call('GET', '/research/literature?per=5000')).body.items.length, 500, 'a page holds at most 500');
+  const seen = new Set();
+  for (let pg = 1; pg <= lit.pages; pg++) for (const it of (await call('GET', `/research/literature?page=${pg}`)).body.items) seen.add(it.id);
+  assert.equal(seen.size, lit.total, 'paging through shows every source exactly once');
   const apaList = await fetch(base + '/research/literature/citations?format=apa', { headers: { 'X-Synchronia': '1', Cookie: cookie } }).then((r) => r.text());
   assert.ok(apaList.includes('Bulk reference number 0') && apaList.includes('Bulk reference number 1099'), 'export includes every reference');
   // Duplicate check still finds an equal title with different punctuation and case.

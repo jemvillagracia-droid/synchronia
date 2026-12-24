@@ -1,3 +1,4 @@
+import { cleanPaste } from '../lib/references';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { humanize } from '../lib/format';
@@ -49,8 +50,10 @@ function PartialDate({ id, value, onChange }: { id: string; value: string; onCha
 }
 
 /** Renders an input for a registry field spec. */
-export function SpecInput({ name, spec, value, onChange, refOptions, placeholder }: {
+export function SpecInput({ name, spec, value, onChange, refOptions, placeholder, tidyPaste, listField }: {
   name: string; spec: FieldSpec; value: any; onChange: (v: any) => void; refOptions?: { id: number; label: string }[]; placeholder?: string;
+  /** Join lines broken by a PDF or web page when text is pasted (keeps paragraphs and bullets). */
+  tidyPaste?: boolean; listField?: boolean;
 }) {
   const id = `f-${name}`;
   switch (spec.type) {
@@ -89,7 +92,9 @@ export function SpecInput({ name, spec, value, onChange, refOptions, placeholder
     default:
       if (spec.format === 'time') return <input id={id} type="time" className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} />;
       return isLongField(name, spec)
-        ? <textarea id={id} className="textarea" maxLength={spec.max} value={value ?? ''} placeholder={placeholder} spellCheck onChange={(e) => onChange(e.target.value)} />
-        : <AutoText id={id} maxLength={spec.max} value={value ?? ''} placeholder={placeholder} onChange={onChange} />;
+        ? <textarea id={id} className="textarea" maxLength={spec.max} value={value ?? ''} placeholder={placeholder} spellCheck onChange={(e) => onChange(e.target.value)}
+          onPaste={tidyPaste ? (e) => cleanPaste(e, { list: listField }) : undefined} />
+        : <AutoText id={id} maxLength={spec.max} value={value ?? ''} placeholder={placeholder} onChange={onChange}
+          onPaste={tidyPaste ? (e) => cleanPaste(e, { oneLine: true }) : undefined} />;
   }
 }

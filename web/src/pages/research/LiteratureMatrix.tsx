@@ -4,20 +4,24 @@ import { useApp } from '../../components/AppContext';
 import { Icon } from '../../components/Icon';
 import { Overlay } from '../../components/Overlay';
 import { exportFile } from '../../lib/research';
+import { cleanPaste, copyReferences, loadStyles, setPreferredStyle, type StyleList } from '../../lib/references';
 
-export interface MatrixColumn { key: string; label: string; list?: boolean; custom: boolean; visible: boolean }
+export interface MatrixColumn { key: string; label: string; list?: boolean; custom: boolean; visible: boolean; computed?: boolean }
 type Coding = 'not_started' | 'in_progress' | 'fully_coded';
-interface Lit { id: number; title: string; authors?: string; year?: string; theme?: string; apa: string; coding: Coding; custom_json: Record<string, string>; [k: string]: unknown }
-interface LitList { items: Lit[]; themes: string[]; years: string[]; total?: number; columns: MatrixColumn[] }
+interface Lit { id: number; title: string; authors?: string; year?: string; theme?: string; apa: string; ref: string; ref_html: string; coding: Coding;
+  custom_json: Record<string, string>; saved_refs_json: Record<string, string>; [k: string]: unknown }
+interface LitList { items: Lit[]; themes: string[]; years: string[]; total: number; shown: number; counts: Record<Coding, number>; page: number; per: number; pages: number; columns: MatrixColumn[]; style: string }
 
 const CODING: Record<Coding, string> = { not_started: 'Not started', in_progress: 'In progress', fully_coded: 'Fully coded' };
 const split = (v: string) => v.split(/\s*(?:;|\n)\s*/).map((x) => x.trim()).filter(Boolean);
-const valueOf = (l: Lit, c: MatrixColumn) => String((c.custom ? l.custom_json?.[c.key] : l[c.key]) ?? '');
+const valueOf = (l: Lit, c: MatrixColumn) => (c.key === 'reference' ? l.ref : String((c.custom ? l.custom_json?.[c.key] : l[c.key]) ?? ''));
+const n = (x: number) => x.toLocaleString('en-US');
 
 /**
  * Literature matrix: one row per source, one column per field. Any cell is edited in place (click, type, then
  * click away or press Ctrl+Enter; Escape cancels). Fields can be shown, hidden, renamed, reordered and added under
- * Manage fields; the coding status of a source follows the fields shown.
+ * Manage fields; the coding status of a source follows the fields shown. Sources come a page at a time, so a
+ * library of hundreds of thousands stays quick; counts and exports always cover every matching source.
  */
 export function LiteratureMatrix() {
   const { openNew, openRecord, toast } = useApp();
@@ -25,38 +29,60 @@ export function LiteratureMatrix() {
   const [theme, setTheme] = useState('');
   const [year, setYear] = useState('');
   const [status, setStatus] = useState<'' | Coding>('');
+  const [page, setPage] = useState(1);
   const [d, setD] = useState<LitList | null>(null);
   const [manage, setManage] = useState(false);
+  const [refs, setRefs] = useState(false);
+  const [styles, setStyles] = useState<StyleList | null>(null);
+  const wrap = useRef<HTMLDivElement>(null);
+  useEffect(() => { loadStyles().then(setStyles).catch(() => {}); }, []);
+  useEffect(() => { setPage(1); }, [q, theme, year, status]);
+  const filters = useMemo(() => ({ ...(q ? { q } : {}), ...(theme ? { theme } : {}), ...(year ? { year } : {}), ...(status ? { status } : {}) }), [q, theme, year, status]);
   const load = useCallback(() => {
-    api.get<LitList>(`/research/literature?${new URLSearchParams({ ...(q ? { q } : {}), ...(theme ? { theme } : {}), ...(year ? { year } : {}) })}`).then(setD).catch(() => {});
-  }, [q, theme, year]);
+    api.get<LitList>(`/research/literature?${new URLSearchParams({ ...filters, page: String(page) })}`).then(setD).catch((e) => toast(`The matrix could not be loaded: ${(e as Error).message}`, 'error'));
+  }, [filters, page, toast]);
   useEffect(() => { const t = window.setTimeout(load, 200); const off = onDataChanged(load); return () => { window.clearTimeout(t); off(); }; }, [load]);
+  useEffect(() => { wrap.current?.scrollTo({ top: 0 }); }, [page]);
 
   const shown = useMemo(() => (d ? d.columns.filter((c) => c.visible) : []), [d]);
-  const counts = useMemo(() => { const c = { not_started: 0, in_progress: 0, fully_coded: 0 }; for (const l of d?.items || []) c[l.coding]++; return c; }, [d]);
-  const rows = (d?.items || []).filter((l) => !status || l.coding === status);
-  const total = d?.items.length || 0;
+  const counts = d?.counts || { not_started: 0, in_progress: 0, fully_coded: 0 };
+  const total = d?.total || 0;
+  const rows = d?.items || [];
+  const style = d?.style || styles?.style || 'apa7';
+  const styleName = styles?.styles.find((s) => s.key === style)?.label || 'APA 7th';
 
   /** Save one cell. The row is updated at once and its coding status worked out again from the fields shown. */
   async function save(l: Lit, c: MatrixColumn, value: string) {
     if (value === valueOf(l, c)) return;
+    if (c.key === 'reference') {
+      try { await api.put(`/research/literature/${l.id}/references`, { style, text: value }); toast(value.trim() ? `${styleName} reference saved for this source` : `Back to the generated ${styleName} reference`, 'ok'); load(); }
+      catch (e) { toast(`Not saved: ${(e as Error).message}`, 'error'); }
+      return;
+    }
     const body = c.custom ? { custom_json: { ...(l.custom_json || {}), [c.key]: value } } : { [c.key]: value || null };
     const next = (x: Lit): Lit => {
-      const n = c.custom ? { ...x, custom_json: { ...(x.custom_json || {}), [c.key]: value } } : { ...x, [c.key]: value };
-      const filled = shown.filter((s) => valueOf(n, s).trim()).length;
-      return { ...n, coding: filled === 0 ? 'not_started' : filled === shown.length ? 'fully_coded' : 'in_progress' };
+      const nx = c.custom ? { ...x, custom_json: { ...(x.custom_json || {}), [c.key]: value } } : { ...x, [c.key]: value };
+      const coded = shown.filter((s) => !s.computed);
+      const filled = coded.filter((s) => valueOf(nx, s).trim()).length;
+      return { ...nx, coding: filled === 0 ? 'not_started' : filled === coded.length ? 'fully_coded' : 'in_progress' };
     };
     setD((p) => (p ? { ...p, items: p.items.map((x) => (x.id === l.id ? next(x) : x)) } : p));
     try { await api.patch(`/records/literature/${l.id}`, body); dataChanged(); }
     catch (e) { toast(`Not saved: ${(e as Error).message}`, 'error'); load(); }
   }
-  const exp = (format: 'xlsx' | 'docx') => exportFile('/research/literature/matrix/export', { format, ...(status ? { status } : {}), ...(year ? { year } : {}) }, toast);
+  const exp = (format: 'xlsx' | 'docx') => exportFile('/research/literature/matrix/export', { format, ...filters }, toast);
+  async function chooseStyle(k: string) {
+    try { await setPreferredStyle(k); setStyles(await loadStyles(true)); load(); toast(`References now in ${styles?.styles.find((s) => s.key === k)?.label || k}`, 'ok'); }
+    catch (e) { toast((e as Error).message, 'error'); }
+  }
+  const from = d && d.shown ? (d.page - 1) * d.per + 1 : 0;
+  const to = d ? Math.min(d.shown, d.page * d.per) : 0;
 
   return (
     <div className="stack">
       <div className="row wrap">
         <button className="btn btn-primary" onClick={() => openNew('literature', { item_type: 'journal_article', ...(year ? { year } : {}) })}><Icon name="plus" />Add reference</button>
-        <input className="input" style={{ width: 'min(300px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, measures" aria-label="Search literature" />
+        <input className="input" style={{ width: 'min(300px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, measures, DOI" aria-label="Search literature" />
         {d && d.themes.length > 0 && <select className="select" style={{ width: 'auto' }} value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Theme"><option value="">All themes</option>{d.themes.map((t) => <option key={t}>{t}</option>)}</select>}
         {d && d.years.length > 0 && <select className="select" style={{ width: 'auto' }} value={year} onChange={(e) => setYear(e.target.value)} aria-label="Year published"><option value="">All years</option>{d.years.map((y) => <option key={y}>{y}</option>)}</select>}
         <span style={{ flex: 1 }} />
@@ -65,23 +91,32 @@ export function LiteratureMatrix() {
         <button className="btn btn-sm" onClick={() => exp('docx')}><Icon name="download" />Export to Word</button>
       </div>
       <div className="row wrap lm-status">
-        <span className="lm-progress-text"><b className="num">{counts.fully_coded}</b> of <b className="num">{total}</b> source{total === 1 ? '' : 's'} with every field filled</span>
+        <span className="lm-progress-text"><b className="num">{n(counts.fully_coded)}</b> of <b className="num">{n(total)}</b> source{total === 1 ? '' : 's'} with every field filled</span>
         <span className="lm-progress" role="progressbar" aria-label="Sources fully coded" aria-valuemin={0} aria-valuemax={total} aria-valuenow={counts.fully_coded}><span style={{ width: `${total ? (counts.fully_coded / total) * 100 : 0}%` }} /></span>
         <span style={{ flex: 1 }} />
         <div className="seg" role="radiogroup" aria-label="Coding status">
-          {([['', `All ${total}`], ['in_progress', `In progress ${counts.in_progress}`], ['not_started', `Not started ${counts.not_started}`], ['fully_coded', `Fully coded ${counts.fully_coded}`]] as ['' | Coding, string][]).map(([k, label]) => (
+          {([['', `All ${n(total)}`], ['in_progress', `In progress ${n(counts.in_progress)}`], ['not_started', `Not started ${n(counts.not_started)}`], ['fully_coded', `Fully coded ${n(counts.fully_coded)}`]] as ['' | Coding, string][]).map(([k, label]) => (
             <button key={k || 'all'} role="radio" aria-checked={status === k} onClick={() => setStatus(k)}>{label}</button>
           ))}
         </div>
       </div>
-      {d && (d.total ?? 0) > d.items.length && <p className="faint" style={{ margin: 0, fontSize: 13 }}>Showing the newest {d.items.length.toLocaleString()} of {(d.total ?? 0).toLocaleString()} references. Search, or choose a theme or year, to find the rest; the exports include every reference.</p>}
-      {!d ? <div className="skeleton" style={{ height: 200 }} /> : d.items.length === 0 ? <div className="empty">No references yet. Add one, or add them from a project's Literature tab.</div>
-        : rows.length === 0 ? <div className="empty">No source is {CODING[status as Coding].toLowerCase()}.</div> : (
-        <div className="lm-wrap" tabIndex={0} aria-label="Literature matrix">
+      <div className="row wrap lm-refbar">
+        <label className="row" style={{ gap: 8 }}><span className="faint" style={{ fontSize: 13 }}>Reference style</span>
+          <select className="select" style={{ width: 'auto' }} value={style} onChange={(e) => void chooseStyle(e.target.value)} aria-label="Reference style">
+            {groups(styles).map(([g, list]) => <optgroup key={g} label={g}>{list.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</optgroup>)}
+          </select></label>
+        <button className="btn btn-sm" onClick={() => setRefs(true)} disabled={!total}><Icon name="download" />Reference list…</button>
+        <button className="btn btn-sm btn-ghost" disabled={!rows.length} onClick={() => copyReferences(rows.map((l) => ({ html: l.ref_html, text: l.ref }))).then(() => toast(`Copied ${n(rows.length)} reference${rows.length === 1 ? '' : 's'} (${styleName}). Paste into Word or Google Docs to keep the italics and hanging indent.`, 'ok'), () => toast('Could not copy to the clipboard', 'error'))}><Icon name="copy" />Copy this page's references</button>
+        <span style={{ flex: 1 }} />
+        {d && d.pages > 1 && <Pager page={d.page} pages={d.pages} onPage={setPage} />}
+      </div>
+      {!d ? <div className="skeleton" style={{ height: 200 }} /> : total === 0 && !q && !theme && !year ? <div className="empty">No references yet. Add one, or add them from a project's Literature tab.</div>
+        : rows.length === 0 ? <div className="empty">{status ? `No source is ${CODING[status].toLowerCase()}.` : 'No source matches. Clear the search or filters.'}</div> : (
+        <div className="lm-wrap" ref={wrap} tabIndex={0} aria-label="Literature matrix">
           <table className="lm">
             <thead><tr>
               <th className="lm-src" scope="col">Source</th>
-              {shown.map((c, i) => <th key={c.key} scope="col" className={`lm-h lm-c${i % 4}`}>{c.label}</th>)}
+              {shown.map((c, i) => <th key={c.key} scope="col" className={`lm-h lm-c${i % 4}${c.key === 'reference' ? ' lm-refh' : ''}`}>{c.key === 'reference' ? `Reference · ${styleName}` : c.label}</th>)}
               <th className="lm-add"><button className="icon-btn sm" onClick={() => setManage(true)} aria-label="Add or change fields" title="Add or change fields"><Icon name="plus" /></button></th>
             </tr></thead>
             <tbody>{rows.map((l) => (
@@ -91,7 +126,8 @@ export function LiteratureMatrix() {
                   <div className="lm-meta">{[l.authors, l.year].filter(Boolean).join(' · ')}</div>
                   <div className="lm-coding">{CODING[l.coding]}</div>
                 </th>
-                {shown.map((c, i) => <Cell key={c.key} col={c} tone={i % 4} value={valueOf(l, c)} label={`${c.label} of ${l.title}`} onSave={(v) => save(l, c, v)} />)}
+                {shown.map((c, i) => <Cell key={c.key} col={c} tone={i % 4} value={valueOf(l, c)} html={c.key === 'reference' ? l.ref_html : undefined}
+                  saved={c.key === 'reference' && !!l.saved_refs_json?.[style]} label={`${c.key === 'reference' ? `${styleName} reference` : c.label} of ${l.title}`} onSave={(v) => save(l, c, v)} />)}
                 <td className="lm-add" />
               </tr>
             ))}</tbody>
@@ -99,35 +135,100 @@ export function LiteratureMatrix() {
         </div>
       )}
       <div className="row wrap" style={{ gap: 'var(--s-2)' }}>
-        <span className="faint" style={{ fontSize: 13 }}>Reference lists:</span>
-        {['apa', 'ris', 'bibtex'].map((f) => <a key={f} className="btn btn-sm btn-ghost" href={`/api/research/literature/citations?format=${f}`} download><Icon name="download" />{f === 'apa' ? 'APA 7' : f.toUpperCase()}</a>)}
-        <span className="faint" style={{ fontSize: 13 }}>Click a cell to edit it. Open a source by its title to link its PDF in the Evidence tab.</span>
+        {d && d.shown > 0 && <span className="faint num" style={{ fontSize: 13 }}>Showing {n(from)}–{n(to)} of {n(d.shown)}</span>}
+        <span className="faint" style={{ fontSize: 13 }}>Click a cell to edit it; text pasted from a PDF is joined back into whole sentences. Open a source by its title to see every reference style or link its PDF.</span>
+        <span style={{ flex: 1 }} />
+        {d && d.pages > 1 && <Pager page={d.page} pages={d.pages} onPage={setPage} />}
       </div>
       {manage && d && <ManageFields columns={d.columns} onClose={() => setManage(false)} onSaved={(cols) => { setD({ ...d, columns: cols }); load(); }} />}
+      {refs && styles && <ReferenceListDialog styles={styles} style={style} filters={filters} count={d?.shown || 0} onClose={() => setRefs(false)} />}
     </div>
   );
 }
 
+const groups = (s: StyleList | null) => {
+  const m = new Map<string, StyleList['styles']>();
+  for (const st of s?.styles || [{ key: 'apa7', label: 'APA 7th', group: 'Author–date' }]) { if (!m.has(st.group)) m.set(st.group, []); m.get(st.group)!.push(st); }
+  return [...m.entries()];
+};
+
+/** First / previous / page number / next / last. The page number can be typed. */
+function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (p: number) => void }) {
+  const [v, setV] = useState(String(page));
+  useEffect(() => setV(String(page)), [page]);
+  const go = (p: number) => onPage(Math.min(pages, Math.max(1, p)));
+  return (
+    <nav className="row lm-pager" aria-label="Matrix pages">
+      <button className="icon-btn sm" onClick={() => go(1)} disabled={page <= 1} aria-label="First page" title="First page"><Icon name="first" /></button>
+      <button className="icon-btn sm" onClick={() => go(page - 1)} disabled={page <= 1} aria-label="Previous page" title="Previous page"><Icon name="left" /></button>
+      <span className="faint" style={{ fontSize: 13 }}>Page</span>
+      <input className="input num lm-pagein" value={v} inputMode="numeric" aria-label={`Page number, 1 to ${pages}`}
+        onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} onBlur={() => go(Number(v) || page)} onKeyDown={(e) => { if (e.key === 'Enter') go(Number(v) || page); }} />
+      <span className="faint num" style={{ fontSize: 13 }}>of {n(pages)}</span>
+      <button className="icon-btn sm" onClick={() => go(page + 1)} disabled={page >= pages} aria-label="Next page" title="Next page"><Icon name="right" /></button>
+      <button className="icon-btn sm" onClick={() => go(pages)} disabled={page >= pages} aria-label="Last page" title="Last page"><Icon name="last" /></button>
+    </nav>
+  );
+}
+
+/** Download the reference list of every matching source: any style as text or Word, or a reference-manager file. */
+function ReferenceListDialog({ styles, style, filters, count, onClose }: { styles: StyleList; style: string; filters: Record<string, string>; count: number; onClose: () => void }) {
+  const { toast } = useApp();
+  const [st, setSt] = useState(style);
+  const [busy, setBusy] = useState(false);
+  const qs = (format: string) => `/api/research/literature/citations?${new URLSearchParams({ ...filters, format })}`;
+  const word = async () => { setBusy(true); try { await exportFile('/research/literature/references/export', { style: st, format: 'docx', ...filters }, toast); } finally { setBusy(false); } };
+  const tooBig = count > 20000;
+  return (
+    <Overlay onClose={onClose} label="Reference list">
+      <div className="modal lm-refs">
+        <div className="modal-head"><span className="label">Reference list · {n(count)} source{count === 1 ? '' : 's'}</span><span style={{ flex: 1 }} />
+          <button className="icon-btn sm" onClick={onClose} aria-label="Close"><Icon name="close" /></button></div>
+        <div className="modal-body stack">
+          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>Every source that matches the current search and filters, sorted as the style requires (numbered styles are numbered in order). A reference you saved by hand for a style is used as written.</p>
+          <label className="stack" style={{ gap: 6 }}><span className="label">Style</span>
+            <select className="select" value={st} onChange={(e) => setSt(e.target.value)} aria-label="Style of the list">
+              {groups(styles).map(([g, list]) => <optgroup key={g} label={g}>{list.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</optgroup>)}
+            </select></label>
+          <div className="row wrap" style={{ gap: 'var(--s-2)' }}>
+            <button className="btn btn-primary" onClick={word} disabled={busy || tooBig} title={tooBig ? 'A document can hold up to 20,000 references; use text or a reference-manager file' : undefined}><Icon name="download" />{busy ? 'Preparing…' : 'Word document'}</button>
+            <a className="btn" href={qs(st)} download><Icon name="download" />Plain text</a>
+          </div>
+          {tooBig && <p className="faint" style={{ margin: 0, fontSize: 13 }}>Word documents hold up to 20,000 references. Narrow the list by year or theme, or use plain text or a reference-manager file, which have no limit.</p>}
+          <span className="label" style={{ marginTop: 'var(--s-2)' }}>For reference managers</span>
+          <div className="row wrap" style={{ gap: 'var(--s-2)' }}>
+            {styles.exchange.map((x) => <a key={x.key} className="btn btn-sm" href={qs(x.key)} download><Icon name="download" />{x.label}</a>)}
+          </div>
+        </div>
+        <div className="modal-foot row"><span style={{ flex: 1 }} /><button className="btn" onClick={onClose}>Close</button></div>
+      </div>
+    </Overlay>
+  );
+}
+
 /** One matrix cell: shows its text (or tags for list fields); click to edit in place. */
-function Cell({ col, value, tone, label, onSave }: { col: MatrixColumn; value: string; tone: number; label: string; onSave: (v: string) => void }) {
+function Cell({ col, value, html, saved, tone, label, onSave }: { col: MatrixColumn; value: string; html?: string; saved?: boolean; tone: number; label: string; onSave: (v: string) => void }) {
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(value);
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (!edit) setV(value); }, [value, edit]);
   useLayoutEffect(() => { const t = ta.current; if (t) { t.style.height = 'auto'; t.style.height = `${Math.max(80, t.scrollHeight)}px`; } }, [v, edit]);
-  const done = (keep: boolean) => { setEdit(false); if (keep) onSave(v.replace(/\s+$/, '')); else setV(value); };
+  const done = (keep: boolean) => { setEdit(false); if (keep) onSave(col.key === 'reference' ? v.replace(/\s+/g, ' ').trim() : v.replace(/\s+$/, '')); else setV(value); };
+  const isRef = col.key === 'reference';
   return (
-    <td className={`lm-cell lm-c${tone}${edit ? ' editing' : ''}`}>
+    <td className={`lm-cell lm-c${tone}${edit ? ' editing' : ''}${isRef ? ' lm-refcell' : ''}`}>
       {edit ? (
-        <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label} maxLength={20000}
-          placeholder={col.list ? 'One per line' : ''}
-          onChange={(e) => setV(e.target.value)} onBlur={() => done(true)}
+        <textarea ref={ta} className="lm-input" value={v} autoFocus aria-label={label} maxLength={isRef ? 4000 : 20000}
+          placeholder={col.list ? 'One per line' : isRef ? 'Leave empty to use the generated reference' : ''}
+          onChange={(e) => setV(e.target.value)} onBlur={() => done(true)} onPaste={(e) => cleanPaste(e, { list: col.list, oneLine: isRef })}
           onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(true); } }} />
       ) : (
         <button className="lm-view" onClick={() => setEdit(true)} aria-label={`Edit ${label}`}>
           {!value.trim() ? <span className="lm-empty">Add</span>
             : col.list ? <span className="lm-chips">{split(value).map((x, i) => <span key={i} className="lm-chip">{x}</span>)}</span>
-            : <span className="lm-text">{value}</span>}
+            : html && !saved ? <span className="lm-text lm-ref" dangerouslySetInnerHTML={{ __html: html }} />
+            : <span className={`lm-text${isRef ? ' lm-ref' : ''}`}>{value}</span>}
+          {saved && <span className="lm-saved">Saved by you</span>}
         </button>
       )}
     </td>

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { openDatabase } from './db.js';
 import { createApp } from './app.js';
-import { rebuildSearchIndex } from './repo.js';
+import { ensureSearchIndex } from './repo.js';
 import { DB_PATH } from './config.js';
 import { applyPendingRestore, backupNow, healPictures, integrity } from './backup.js';
 
@@ -14,7 +14,8 @@ export async function startServer({ port = 0, host = '127.0.0.1', accessToken = 
   const restore = applyPendingRestore(dataDir, DB_PATH);
   const db = openDatabase(DB_PATH);
   const health = { integrity: integrity(db), restore, last_backup: null, pictures: healPictures(db, dataDir) };
-  rebuildSearchIndex(db);
+  // The search index is kept up to date with every save; it is only rebuilt when it is missing or out of date.
+  health.search_index = ensureSearchIndex(db);
   // Automatic backups: at every start (when there is data) and every six hours while the app is open.
   const auto = (reason) => {
     try {

@@ -2973,3 +2973,25 @@ a.rs-row:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px;
 .rs-dl { display: grid; grid-template-columns: 1fr auto; gap: 6px var(--s-4); margin: 0; font-size: 13.5px; }
 .rs-dl dt { color: var(--text-2); } .rs-dl dd { margin: 0; text-align: right; color: var(--text); }
 .rs-note { margin-bottom: var(--s-2); font-size: 12.5px; color: var(--text-3); }
+
+/* ── Reference styles: matrix bar, pager, reference cells, source drawer panel ── */
+.lm-refbar { align-items: center; gap: var(--s-2); }
+.lm-pager { gap: 4px; align-items: center; }
+.lm-pagein { width: 72px; text-align: center; padding: 4px 6px; }
+.lm-refs { width: min(640px, calc(100vw - 32px)); }
+.lm thead .lm-refh { min-width: 320px; max-width: 460px; }
+.lm-refcell { min-width: 320px; max-width: 460px; }
+.lm-ref { padding-left: 1.4em; text-indent: -1.4em; } /* hanging indent, as in a reference list */
+.lm-ref i, .refpanel-text i { font-style: italic; }
+.lm-saved { display: inline-block; margin-top: 6px; font-family: var(--font-cond); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--orange); }
+.refpanel { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line); }
+.refpanel-list { list-style: none; margin: var(--s-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.refpanel-list > li { padding: 10px 12px; border: 1px solid var(--line-2); background: var(--bg-1); }
+.refpanel-list > li.is-preferred { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.refpanel-head { gap: var(--s-2); margin-bottom: 6px; }
+.refpanel-style { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-family: var(--font-cond); font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); }
+.refpanel-text { margin: 0; font-size: 13.5px; line-height: 1.55; padding-left: 1.4em; text-indent: -1.4em; overflow-wrap: anywhere; user-select: text; }
+.refpanel-gen { margin-top: 6px; font-size: 12px; }
+.refpanel-gen summary { cursor: pointer; color: var(--text-3); }
+/* A disabled main button turns plain, so it never looks like the thing to click (e.g. Word with 300,000 references). */
+.btn-primary:disabled { background: var(--bg-3); border-color: var(--line); color: var(--text-3); box-shadow: none; opacity: 1; }

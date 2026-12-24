@@ -225,6 +225,7 @@ export const RESOURCES = {
       abstract: long(), objectives: long(), methodology: long(), findings: long(), limitations: long(), relevance: long(),
       citations: long(), notes: long(), theme: text(), tags: text({ max: 1000 }),
       sample: long(), design: long(), measures: long(), custom_json: json(),
+      edition: text({ max: 40 }), editors: text({ max: 2000 }), place: text({ max: 200 }), accessed: date(), saved_refs_json: json(),
     },
   },
   instrument_validations: {

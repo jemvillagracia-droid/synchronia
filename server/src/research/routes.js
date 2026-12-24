@@ -29,8 +29,13 @@ export function researchRouter(db, { pdfRenderer } = {}) {
   r.post('/literature/duplicates', (req, res) => res.json(s.findDuplicates(db, u(req), req.body || {})));
   r.get('/literature/citations', (req, res) => {
     const c = s.citations(db, u(req), req.query);
-    res.set('Content-Disposition', `attachment; filename="references.${c.ext}"`).type(c.mime).send(c.body);
+    res.set('Content-Disposition', `attachment; filename="references-${String(req.query.format || s.citeStyle(db, u(req))).replace(/[^a-z0-9]/gi, '')}.${c.ext}"`).type(c.mime).send(c.body);
   });
+  r.get('/literature/styles', (req, res) => res.json({ styles: s.REFERENCE_STYLES, exchange: s.REFERENCE_EXCHANGE, style: s.citeStyle(db, u(req)) }));
+  r.put('/literature/styles', (req, res) => res.json(s.setCiteStyle(db, u(req), req.body?.style)));
+  r.get('/literature/:id/references', (req, res) => res.json(s.sourceReferences(db, u(req), req.params.id)));
+  r.put('/literature/:id/references', (req, res) => res.json(s.saveReference(db, u(req), req.params.id, req.body || {})));
+  r.post('/literature/references/export', async (req, res) => res.status(201).json(await x.exportReferences(db, u(req), req.body || {}, opts)));
   r.get('/literature/matrix', (req, res) => res.json({ columns: s.matrixColumns(db, u(req)), builtins: s.MATRIX_BUILTINS }));
   r.put('/literature/matrix', (req, res) => res.json(s.saveMatrixColumns(db, u(req), req.body?.columns ?? null)));
   r.get('/validations', (req, res) => res.json(s.validationRegister(db, u(req), req.query)));

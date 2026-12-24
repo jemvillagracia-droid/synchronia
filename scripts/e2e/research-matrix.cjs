@@ -67,8 +67,9 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.locator('.lm-input').fill('should not be kept'); await w.keyboard.press('Escape'); await w.waitForTimeout(500);
   ok('Escape cancels the edit', !(await api('GET', `/records/literature/${B.id}`)).body.findings && await w.locator('.drawer').count() === 0);
   await w.locator('.lm-status .seg button', { hasText: 'Not started' }).click();
+  await w.waitForFunction(() => document.querySelectorAll('.lm tbody tr').length === 1, null, { timeout: 5000 }).catch(() => {}); // the filter is applied by the database
   ok('Filter: Not started lists only unread sources', (await w.locator('.lm tbody tr').count()) === 1 && /resilience scale/.test(await w.locator('.lm tbody').innerText()));
-  await w.locator('.lm-status .seg button', { hasText: /^All/ }).click();
+  await w.locator('.lm-status .seg button', { hasText: /^All/ }).click(); await w.waitForTimeout(600);
 
   // Manage fields: add one of your own, hide one
   await w.getByRole('button', { name: 'Manage fields' }).click(); await w.waitForSelector('.lm-manage');

@@ -1,5 +1,6 @@
 // Generic, registry-driven data access: validation, ownership scoping, soft delete,
 // audit trail (which doubles as version history) and full-text index maintenance.
+import crypto from 'node:crypto';
 import { plainText } from './richdoc.js';
 import { RESOURCES, DATE_ORDER } from './resources.js';
 import { encrypt, decrypt } from './secrets.js';
@@ -236,14 +237,42 @@ export function indexProfile(db, userId) {
   searchPut(db, 'profile', p.id, userId, p.full_name || 'Professional Profile', PROFILE_SEARCH.map((k) => p[k]).filter(Boolean).join(' \n '));
 }
 
+/**
+ * What the search index is built from: the indexing code and every record type's fields. When any of it changes (a new
+ * version of the app), the stored fingerprint no longer matches and the index is rebuilt once.
+ */
+function searchFingerprint() {
+  const cfg = Object.values(RESOURCES).map((r) => [r.key, r.table, r.title, r.subtitle, r.searchRich, Object.keys(r.fields)]);
+  return crypto.createHash('sha256').update(indexText.toString() + displayTitle.toString() + plainText.toString() + JSON.stringify(cfg)).digest('hex').slice(0, 24);
+}
+
+/**
+ * Rebuild the search index only when it is out of date: the app's indexing changed, or the index does not hold one
+ * entry per record (for example after restoring a backup made by an older version). Rebuilding reads every record, which
+ * takes minutes for a library of hundreds of thousands of sources, so it is not done at every start.
+ */
+export function ensureSearchIndex(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
+  const want = searchFingerprint();
+  const have = db.prepare("SELECT value FROM app_meta WHERE key = 'search_index'").get()?.value;
+  let expected = db.prepare('SELECT (SELECT COUNT(*) FROM professional_profiles WHERE user_id IN (SELECT id FROM users)) + (SELECT COUNT(*) FROM reports) n').get().n;
+  for (const r of Object.values(RESOURCES)) expected += db.prepare(`SELECT COUNT(*) n FROM ${r.table} WHERE deleted_at IS NULL`).get().n;
+  const indexed = db.prepare('SELECT COUNT(*) n FROM search_rows').get().n;
+  if (have === want && indexed === expected) return { rebuilt: false, entries: indexed };
+  rebuildSearchIndex(db);
+  return { rebuilt: true, entries: db.prepare('SELECT COUNT(*) n FROM search_rows').get().n };
+}
+
 export function rebuildSearchIndex(db) {
   tx(db, () => {
     db.exec('DELETE FROM search_index; DELETE FROM search_rows;');
     for (const r of Object.values(RESOURCES)) {
-      for (const row of db.prepare(`SELECT * FROM ${r.table} WHERE deleted_at IS NULL`).all()) reindex(db, r, row);
+      for (const row of db.prepare(`SELECT * FROM ${r.table} WHERE deleted_at IS NULL`).iterate()) reindex(db, r, row);
     }
     for (const { id } of db.prepare('SELECT id FROM users').all()) indexProfile(db, id);
     for (const rep of db.prepare('SELECT * FROM reports').all()) indexReport(db, rep);
+    db.exec('CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)');
+    db.prepare("INSERT INTO app_meta (key, value) VALUES ('search_index', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(searchFingerprint());
   });
 }
 

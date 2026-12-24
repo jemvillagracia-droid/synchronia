@@ -271,14 +271,17 @@ if (!app.requestSingleInstanceLock()) {
   }
 
   // Deny every permission (camera, microphone, location, notifications, clipboard read, …) in every session,
-  // including the hidden PDF window. SYNCHRONIA needs none of them.
-  app.on('session-created', (ses) => {
-    // Only full screen (for the System Timer) is allowed; every other permission stays denied.
-    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'fullscreen'));
-    ses.setPermissionCheckHandler((_wc, permission) => permission === 'fullscreen');
-  });
+  // including the hidden PDF window. Only full screen (for the System Timer) and writing to the clipboard (the Copy
+  // buttons: references with their italics, code, links) are allowed. Reading the clipboard stays denied; pasting
+  // with Ctrl+V does not need a permission.
+  const ALLOWED = new Set(['fullscreen', 'clipboard-sanitized-write']);
+  const allow = (ses) => {
+    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED.has(permission)));
+    ses.setPermissionCheckHandler((_wc, permission) => ALLOWED.has(permission));
+  };
+  app.on('session-created', allow);
   app.whenReady().then(async () => {
-    for (const ses of [session.defaultSession]) { ses.setPermissionRequestHandler((_wc, p, cb) => cb(p === 'fullscreen')); ses.setPermissionCheckHandler((_wc, p) => p === 'fullscreen'); }
+    allow(session.defaultSession);
     if (!isDev) Menu.setApplicationMenu(null);
     handleDownloads();
     try {

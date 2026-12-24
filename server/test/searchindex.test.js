@@ -50,3 +50,22 @@ test('replacing an entry uses the keyed lookup, not a scan of the index', () => 
   assert.ok(last < first * 2.5, `saves slowed as the index grew (${first.toFixed(0)} ms → ${last.toFixed(0)} ms)`);
   consistent();
 });
+
+test('opening the app rebuilds the index only when it is out of date', () => {
+  db.exec('DELETE FROM app_meta'); // as in a library made by an older version
+  const first = repo.ensureSearchIndex(db);
+  assert.equal(first.rebuilt, true, 'no fingerprint yet: rebuilt once');
+  assert.equal(repo.ensureSearchIndex(db).rebuilt, false, 'up to date: the next start does not rebuild');
+  const t = repo.create(db, uid, 'trainings', { title: 'Workshop on rubric writing', start_date: '2025-04-01', hours: 4, ld_type: 'technical' });
+  assert.equal(repo.ensureSearchIndex(db).rebuilt, false, 'saving keeps the index in step, so no rebuild is needed');
+  // An index that lost entries (for example a backup restored from an older version) is rebuilt and found again.
+  db.prepare("DELETE FROM search_index WHERE rowid = (SELECT fts_rowid FROM search_rows WHERE entity_type = 'trainings' AND entity_id = ?)").run(t.id);
+  db.prepare("DELETE FROM search_rows WHERE entity_type = 'trainings' AND entity_id = ?").run(t.id);
+  assert.equal(search(db, uid, 'rubric').results.length, 0);
+  assert.equal(repo.ensureSearchIndex(db).rebuilt, true);
+  assert.equal(search(db, uid, 'rubric').results.length, 1);
+  // A changed fingerprint (a new version of the app indexes differently) rebuilds too.
+  db.prepare("UPDATE app_meta SET value = 'old' WHERE key = 'search_index'").run();
+  assert.equal(repo.ensureSearchIndex(db).rebuilt, true);
+  consistent();
+});

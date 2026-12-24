@@ -173,7 +173,7 @@ function Literature({ w }: { w: Workspace }) {
         <input className="input" style={{ width: 'min(320px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Link a reference you already have…" aria-label="Find a reference to link" />
         <span style={{ flex: 1 }} />
         <button className="btn btn-sm" onClick={() => exportFile('/research/literature/matrix/export', { project_id: p.id, format: 'docx' }, toast)}><Icon name="download" />Matrix</button>
-        <a className="btn btn-sm" href={`/api/research/literature/citations?project_id=${p.id}&format=apa`} download><Icon name="download" />APA list</a>
+        <a className="btn btn-sm" href={`/api/research/literature/citations?project_id=${p.id}`} download title="In your reference style (change it in Literature review)"><Icon name="download" />Reference list</a>
       </div>
       {adding && (
         <form className="panel" onSubmit={add}><div className="panel-body form-grid">

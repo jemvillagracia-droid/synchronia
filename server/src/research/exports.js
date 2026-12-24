@@ -8,11 +8,16 @@ import { buildDocument, pageGeometry, saveReport } from '../academic/docs.js';
 import { letterheadFor } from '../academic/institution.js';
 import { loadImage } from '../docimages.js';
 import { toDocxChildren, toHtmlPage, heading, para, tableOf, bullets, plainText } from '../richdoc.js';
-import { apaParts, apa, documentView, instrumentWorkspace, literatureList, matrixValue, owned, projectWorkspace, stages, stageLabel, validationRegister, KIND_LABEL } from './service.js';
+import { documentView, instrumentWorkspace, literatureRows, literatureCount, matrixColumns, matrixValue, owned, projectWorkspace, stages, stageLabel, validationRegister, KIND_LABEL, citeStyle, referenceList } from './service.js';
+import { refParts, styleLabel, cite, STYLE_KEYS } from './cite.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const parse = (j, d) => { try { return j ? JSON.parse(j) : d; } catch { return d; } };
 const human = (s) => (s ? String(s).replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase()) : '');
-const refPara = (l) => ({ type: 'paragraph', content: apaParts(l).filter((p) => p.t).map((p) => ({ type: 'text', text: p.t, ...(p.i ? { marks: [{ type: 'italic' }] } : {}) })) });
+/** One reference as a paragraph with real italics and bold, and a hanging indent as reference lists use. */
+const refPara = (l, style = 'apa7', n = 1) => ({ type: 'paragraph', attrs: { hanging: true }, content: refParts(l, style, n).filter((p) => p.t).map((p) => ({ type: 'text', text: p.t, ...(p.i || p.b ? { marks: [...(p.i ? [{ type: 'italic' }] : []), ...(p.b ? [{ type: 'bold' }] : [])] } : {}) })) });
 const fields = (rows) => tableOf(rows.filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v], i) => [{ text: k, bold: true, ...(i === 0 ? { width: 30 } : {}) }, { text: String(v), ...(i === 0 ? { width: 70 } : {}) }]), { header: false });
 /** A table heading row with relative column widths (Word and PDF both follow them). */
 const cols = (heads, widths) => heads.map((h, i) => ({ text: h, width: widths[i] }));
@@ -39,14 +44,15 @@ export async function render(db, userId, { doc, title, format, landscape = false
 export async function exportDocument(db, userId, id, format, opts) {
   const v = documentView(db, userId, id);
   const d = v.document;
-  const lit = d.project_id ? literatureList(db, userId, { project_id: d.project_id, all: true }).items.sort((a, b) => apa(a).localeCompare(apa(b))) : [];
+  const style = citeStyle(db, userId);
+  const lit = d.project_id ? referenceList(db, userId, style, { project_id: d.project_id }) : [];
   const author = db.prepare('SELECT full_name FROM professional_profiles WHERE user_id = ?').get(userId)?.full_name || '';
   const content = [heading(d.title, 1, 'center'), ...(author ? [para(author, { align: 'center' })] : []),
     para([v.kind_label, v.project && `Project: ${v.project.title}`, d.target && `Prepared for: ${d.target}`].filter(Boolean).join('   ·   '), { align: 'center' })];
   for (const s of v.sections.filter((x) => x.status !== 'not_applicable')) {
     content.push(heading(s.heading, 2));
     const body = sectionBody(s.body);
-    if (s.section_key === 'references' && !body.some((n) => JSON.stringify(n).includes('"text"')) && lit.length) content.push(...lit.map(refPara));
+    if (s.section_key === 'references' && !body.some((n) => JSON.stringify(n).includes('"text"')) && lit.length) content.push(...lit.map((r) => refPara(r.row, style, r.n)));
     else content.push(...(body.length ? body : [para('')]));
   }
   return render(db, userId, { doc: { type: 'doc', content }, title: d.title, format, type: `research_${d.kind}`, fileStem: `${KIND_LABEL[d.kind]}_${d.title}`, ...opts });
@@ -55,30 +61,56 @@ export async function exportDocument(db, userId, id, format, opts) {
 /** Literature review matrix (Word or spreadsheet): one row per source, one column per field shown in the matrix, in
  *  the order chosen there, with the coding status of each source. */
 const CODING = { not_started: 'Not started', in_progress: 'In progress', fully_coded: 'Fully coded' };
-export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx', status, year } = {}, opts = {}) {
-  const list = literatureList(db, userId, { project_id: projectId, year, all: true });
-  const items = status && CODING[status] ? list.items.filter((l) => l.coding === status) : list.items;
-  const shown = list.columns.filter((c) => c.visible);
+/** Word tables beyond this many rows can't be opened comfortably; larger matrices go to Excel. */
+export const WORD_MATRIX_MAX = 5000;
+export const WORD_REFERENCES_MAX = 20000;
+export async function exportMatrix(db, userId, { project_id: projectId, format = 'docx', status, year, theme, q } = {}, opts = {}) {
+  const filters = { project_id: projectId, year, theme, q, status: CODING[status] ? status : undefined };
+  const count = literatureCount(db, userId, filters);
+  const shown = matrixColumns(db, userId).filter((c) => c.visible);
+  const style = citeStyle(db, userId);
   const project = projectId ? owned(db, userId, 'research_projects', projectId, 'Research project') : null;
   const title = `Literature Review Matrix${project ? ` — ${project.title}` : ''}${year ? ` (${year})` : ''}`;
-  const value = (l, c) => { const v = matrixValue(l, c); return c.list ? v.split(/\s*(?:;|\n)\s*/).filter(Boolean).join('\n') : v; };
+  const value = (l, c) => { const v = matrixValue(l, c, style); return c.list ? v.split(/\s*(?:;|\n)\s*/).filter(Boolean).join('\n') : v; };
   if (format === 'xlsx') {
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Matrix');
-    ws.columns = [['Reference (APA 7)', 50], ['Year', 8], ...shown.map((c) => [c.label, c.key === 'findings' ? 40 : 30]), ['Coding status', 14], ['DOI / link', 30]]
-      .map(([header, width]) => ({ header, width }));
-    ws.getRow(1).font = { bold: true };
-    for (const l of items) ws.addRow([apa(l), l.year, ...shown.map((c) => value(l, c)), CODING[l.coding], l.doi ? `https://doi.org/${l.doi}` : l.url]);
-    ws.eachRow((r) => { r.alignment = { vertical: 'top', wrapText: true }; });
-    ws.views = [{ state: 'frozen', ySplit: 1, xSplit: 1 }];
-    const buffer = Buffer.from(await wb.xlsx.writeBuffer());
-    return saveReport(db, userId, { type: 'research_literature_matrix', title, buffer, format: 'xlsx', fileStem: title, expect: [] });
+    // Written row by row to a file, so hundreds of thousands of sources don't have to sit in memory at once.
+    const tmp = path.join(os.tmpdir(), `synchronia-matrix-${process.pid}-${Date.now()}.xlsx`);
+    try {
+      const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: tmp, useStyles: true, useSharedStrings: false });
+      const ws = wb.addWorksheet('Matrix', { views: [{ state: 'frozen', ySplit: 1, xSplit: 1 }] });
+      ws.columns = [[`Reference (${styleLabel(style)})`, 50], ['Year', 8], ...shown.filter((c) => c.key !== 'reference').map((c) => [c.label, c.key === 'findings' ? 40 : 30]), ['Coding status', 14], ['DOI / link', 30]]
+        .map(([header, width]) => ({ header, width, style: { alignment: { vertical: 'top', wrapText: true } } }));
+      ws.getRow(1).font = { bold: true }; ws.getRow(1).commit();
+      for (const l of literatureRows(db, userId, filters)) {
+        ws.addRow([cite(l, style), l.year, ...shown.filter((c) => c.key !== 'reference').map((c) => value(l, c)), CODING[l.coding], l.doi ? `https://doi.org/${String(l.doi).replace(/^https?:\/\/(dx\.)?doi\.org\//i, '')}` : l.url]).commit();
+      }
+      ws.commit(); await wb.commit();
+      const buffer = fs.readFileSync(tmp);
+      return await saveReport(db, userId, { type: 'research_literature_matrix', title, buffer, format: 'xlsx', fileStem: title, expect: [], params: { rows: count } });
+    } finally { fs.rmSync(tmp, { force: true }); }
   }
-  const rest = Math.floor(74 / Math.max(1, shown.length));
+  if (count > WORD_MATRIX_MAX) throw new HttpError(422, `This matrix has ${count.toLocaleString('en-US')} sources; a Word table can hold up to ${WORD_MATRIX_MAX.toLocaleString('en-US')}. Export it to Excel, or narrow it by year, theme or coding status first.`);
+  const items = [...literatureRows(db, userId, filters)];
+  const cells = shown.filter((c) => c.key !== 'reference');
+  const rest = Math.floor(74 / Math.max(1, cells.length));
   const done = items.filter((l) => l.coding === 'fully_coded').length;
-  const doc = { type: 'doc', content: [heading(title, 1, 'center'), para(`${items.length} source${items.length === 1 ? '' : 's'} · ${done} fully coded`, { align: 'center' }),
-    tableOf([cols(['Source', ...shown.map((c) => c.label)], [26, ...shown.map(() => rest)]), ...items.map((l) => [apa(l), ...shown.map((c) => value(l, c))])])] };
+  const doc = { type: 'doc', content: [heading(title, 1, 'center'), para(`${items.length} source${items.length === 1 ? '' : 's'} · ${done} fully coded · references in ${styleLabel(style)}`, { align: 'center' }),
+    tableOf([cols(['Source', ...cells.map((c) => c.label)], [26, ...cells.map(() => rest)]), ...items.map((l) => [cite(l, style), ...cells.map((c) => value(l, c))])])] };
   return render(db, userId, { doc, title, format, landscape: true, type: 'research_literature_matrix', fileStem: title, ...opts });
+}
+
+/** A reference list in one style, as a Word or PDF document: sorted the way the style wants (numbered styles keep
+ *  their numbers), each entry with a hanging indent and real italics. */
+export async function exportReferences(db, userId, { style, format = 'docx', project_id: projectId, year, theme, q, status, ids } = {}, opts = {}) {
+  const st = STYLE_KEYS.includes(style) ? style : citeStyle(db, userId);
+  const filters = { project_id: projectId, year, theme, q, ids, status: CODING[status] ? status : undefined };
+  const count = literatureCount(db, userId, filters);
+  if (!count) throw new HttpError(422, 'There are no sources to list. Add references first, or clear the filters.');
+  if (count > WORD_REFERENCES_MAX) throw new HttpError(422, `This list has ${count.toLocaleString('en-US')} references; a document can hold up to ${WORD_REFERENCES_MAX.toLocaleString('en-US')}. Download it as text or a reference-manager file, or narrow it first.`);
+  const list = referenceList(db, userId, st, filters);
+  const title = `References (${styleLabel(st)})`;
+  const doc = { type: 'doc', content: [heading(['mla9'].includes(st) ? 'Works Cited' : ['chicago_nb', 'turabian'].includes(st) ? 'Bibliography' : 'References', 1, 'center'), ...list.map((r) => refPara(r.row, st, r.n))] };
+  return render(db, userId, { doc, title, format, type: 'research_references', fileStem: title, ...opts });
 }
 
 /** Instrument validation register of one year (or every year): a table per year for records management. */

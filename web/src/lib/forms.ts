@@ -142,12 +142,13 @@ export const FORMS: Record<string, FormLayout> = {
   },
   literature: {
     sections: [
-      { title: 'Reference', fields: ['item_type', 'title', 'authors', 'year', 'source', 'volume', 'issue', 'pages', 'publisher', 'doi', 'url'] },
+      { title: 'Reference', fields: ['item_type', 'title', 'authors', 'year', 'source', 'editors', 'edition', 'volume', 'issue', 'pages', 'publisher', 'place', 'doi', 'url', 'accessed'] },
       { title: 'Review', fields: ['abstract', 'sample', 'design', 'measures', 'objectives', 'methodology', 'findings', 'limitations', 'relevance', 'citations', 'notes'] },
       { title: 'Organisation', fields: ['theme', 'tags'] },
     ],
-    hints: { measures: 'One per line (or separated by semicolons); each shows as a tag in the matrix.' },
-    labels: { sample: 'Sample', design: 'Design', measures: 'Measures', item_type: 'Type', authors: 'Authors (Family, Given; Family, Given)', source: 'Journal, book or proceedings', doi: 'DOI', url: 'Source link', findings: 'Major findings',
+    hints: { measures: 'One per line (or separated by semicolons); each shows as a tag in the matrix.', authors: 'Separate people with semicolons. Text pasted from a PDF is joined back into one line.',
+      editors: 'For a chapter in an edited book.', place: 'City of the publisher; Chicago, Turabian, APA 6th and Harvard use it.', accessed: 'For web pages: the date you viewed it (MLA, Harvard, Vancouver).', edition: 'e.g. 3 (for the 3rd edition)' },
+    labels: { sample: 'Sample', design: 'Design', measures: 'Measures', item_type: 'Type', authors: 'Authors (Family, Given; Family, Given)', source: 'Journal, book or proceedings', editors: 'Editors (Family, Given; …)', edition: 'Edition', place: 'Place of publication', accessed: 'Date accessed', doi: 'DOI', url: 'Source link', findings: 'Major findings',
       limitations: 'Research limitations', relevance: 'Relevance to my research', citations: 'Potential citations (quotes, pages)', notes: 'Personal research notes', theme: 'Theme', tags: 'Tags' },
   },
   research_instruments: {

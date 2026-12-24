@@ -34,6 +34,14 @@ const MODES = ['instructor', 'researcher', 'faculty_development'];
 const RETIRED_THEMES = { 'violet-green': 'magi-eva01', 'crimson-orange': 'magi-gendo', 'orange-white': 'magi-eva00', 'blue-white': 'magi-eva03', 'pink-green': 'magi-eva08', 'steel-grey': 'magi-eva03' };
 const THEMES = ['violet', 'black-silver', 'light', 'sepia', 'magi', 'magi-mari', 'magi-asuka', 'magi-rei', 'magi-shinji', 'magi-toji', 'magi-kaworu', 'magi-gendo', 'magi-misato', 'magi-ritsuko', 'magi-eva00', 'magi-eva01', 'magi-eva02', 'magi-eva03', 'magi-eva04', 'magi-mark06', 'magi-eva08', 'magi-eva13'];
 
+function stripNul(v, depth = 0) {
+  if (typeof v === 'string') return v.includes('\u0000') ? v.replace(/\u0000/g, '') : v;
+  if (!v || typeof v !== 'object' || depth > 50) return v;
+  if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = stripNul(v[i], depth + 1); return v; }
+  for (const k of Object.keys(v)) { const nk = k.includes('\u0000') ? k.replace(/\u0000/g, '') : k; const val = stripNul(v[k], depth + 1); if (nk !== k) delete v[k]; v[nk] = val; }
+  return v;
+}
+
 export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health = {} } = {}) {
   try { const pp = db.prepare('SELECT paper_size FROM user_profiles ORDER BY user_id LIMIT 1').get(); if (pp) setDefaultPaper(pp.paper_size); } catch { /* before the first profile exists */ }
   const app = express();
@@ -51,6 +59,9 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
   // Moodboard cards can be large (a table of up to 10,000 × 10,000 cells, a detailed sketch); everything else stays small.
   const bigJson = express.json({ limit: '16mb' }); const smallJson = express.json({ limit: '1mb' });
   app.use((req, res, next) => (req.path.startsWith('/api/moodboards') ? bigJson : smallJson)(req, res, next));
+  // A NUL character (it can come along when text is copied from a PDF) is stored but ends the text when it is read
+  // back, so everything after it would become unreadable. Remove it from every value before anything is saved.
+  app.use((req, _res, next) => { if (req.body && typeof req.body === 'object') req.body = stripNul(req.body); next(); });
   app.use(accessMiddleware(db, accessToken));
 
   const api = express.Router();
