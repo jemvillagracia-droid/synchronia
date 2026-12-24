@@ -2870,7 +2870,7 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .lm-progress > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 240ms var(--ease); }
 .lm-wrap { overflow: auto; max-height: calc(100vh - 330px); min-height: 240px; border: 1px solid var(--line-2); background: var(--bg-1); }
 .lm-wrap:focus-visible { outline: 1px solid var(--orange); outline-offset: 1px; }
-.lm { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; }
+.lm { border-collapse: separate; border-spacing: 0; width: 100%; }
 .lm th, .lm td { vertical-align: top; text-align: left; }
 .lm thead th { position: sticky; top: 0; z-index: 2; padding: 10px 12px; font-family: var(--font-cond); font-size: 12px; font-weight: 600;
   letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); border-bottom: 1px solid var(--line-2); background: var(--bg-2); }
