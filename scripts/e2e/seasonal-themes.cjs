@@ -50,8 +50,8 @@ const UHD = !!process.env.SHOTS_4K;
       if (UHD) await shot(`${key}-${name}.png`);
     }
     await go('/');
-    const layer = await w.evaluate(() => { const cs = getComputedStyle(document.body, '::after'); return { pe: cs.pointerEvents, anim: cs.animationName, img: cs.backgroundImage !== 'none', pos1: cs.backgroundPosition }; });
-    await w.waitForTimeout(1500); const pos2 = await w.evaluate(() => getComputedStyle(document.body, '::after').backgroundPosition);
+    const layer = await w.evaluate(() => { const cs = getComputedStyle(document.body, '::after'); return { pe: cs.pointerEvents, anim: cs.animationName, img: cs.backgroundImage !== 'none', pos1: cs.transform }; });
+    await w.waitForTimeout(1500); const pos2 = await w.evaluate(() => getComputedStyle(document.body, '::after').transform);
     ok(`${label}: the ${key === 'christmas' ? 'snowfall' : 'hearts'} layer is drawn and drifts`, layer.img && layer.anim !== 'none' && layer.pos1 !== pos2, `${layer.pos1} → ${pos2}`);
     ok(`${label}: the layer never blocks a click`, layer.pe === 'none');
     await w.getByRole('link', { name: /Academic Calendar/ }).first().click(); await w.waitForTimeout(800);

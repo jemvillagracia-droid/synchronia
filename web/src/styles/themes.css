@@ -206,14 +206,15 @@ html[data-theme='christmas'] ::selection { background: #ff5964; color: #07120d; 
 html[data-theme='christmas'] .main { background: radial-gradient(1200px 380px at 70% -120px, color-mix(in srgb, #ff5964 10%, transparent), transparent 70%), radial-gradient(900px 300px at 10% -100px, color-mix(in srgb, #f2c14e 8%, transparent), transparent 70%), var(--bg); }
 /* Snowfall: two layers of small flakes drifting down behind nothing you click (pointer-events off), faint so text stays clear. */
 html[data-theme='christmas'] body::after {
-  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .45;
+  content: ''; position: fixed; left: 0; right: 0; top: -320px; bottom: 0; pointer-events: none; z-index: 1; opacity: .45; will-change: transform;
   background-image:
     radial-gradient(1.6px 1.6px at 20px 30px, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 140px 90px, #fff 50%, transparent 51%),
     radial-gradient(2px 2px at 260px 160px, #fff 50%, transparent 51%), radial-gradient(1.4px 1.4px at 80px 220px, #fff 50%, transparent 51%),
     radial-gradient(1.8px 1.8px at 330px 40px, #fff 50%, transparent 51%), radial-gradient(1.2px 1.2px at 200px 280px, #fff 50%, transparent 51%);
-  background-size: 360px 320px; animation: xmas-snow 28s linear infinite;
+  background-size: 360px 320px; animation: xmas-snow 28s steps(320) infinite;
+  /* Moved as one layer (transform), one pixel per step, so the screen is idle between steps; the tile is 320px tall, so it loops seamlessly. */
 }
-@keyframes xmas-snow { from { background-position: 0 0; } to { background-position: 60px 320px; } }
+@keyframes xmas-snow { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 320px, 0); } }
 @media (prefers-reduced-motion: reduce) { html[data-theme='christmas'] body::after { animation: none; } }
 
 /* ===== Evangelion February: blush-pink surfaces, deep-rose accent and a few hearts drifting upward. ===== */
@@ -229,12 +230,12 @@ html[data-theme='february'] ::selection { background: #ffb3cb; color: #2a0f1a; }
 html[data-theme='february'] .main { background: radial-gradient(1100px 360px at 75% -120px, #ffd6e3, transparent 70%), var(--bg); }
 /* Hearts: small, faint, drifting slowly upward; never in the way of a click. */
 html[data-theme='february'] body::after {
-  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 1; opacity: .22;
+  content: ''; position: fixed; left: 0; right: 0; top: 0; bottom: -380px; pointer-events: none; z-index: 1; opacity: .22; will-change: transform;
   background-image:
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='380'%3E%3Cg fill='%23e64980'%3E%3Cpath transform='translate(40 60) scale(.7)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(250 30) scale(.5)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(160 220) scale(.9)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3Cpath transform='translate(350 280) scale(.6)' d='M12 21s-9-5.6-9-12a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 6.4-9 12-9 12z'/%3E%3C/g%3E%3C/svg%3E");
-  background-size: 420px 380px; animation: feb-hearts 36s linear infinite;
+  background-size: 420px 380px; animation: feb-hearts 36s steps(380) infinite;
 }
-@keyframes feb-hearts { from { background-position: 0 0; } to { background-position: -40px -380px; } }
+@keyframes feb-hearts { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -380px, 0); } }
 @media (prefers-reduced-motion: reduce) { html[data-theme='february'] body::after { animation: none; } }
 /* Seasonal themes: readouts and out-of-month calendar days at full contrast. */
 html[data-theme='christmas'] .nexus-page .eva-cal-grid .c.out { color: #7fa892; }
