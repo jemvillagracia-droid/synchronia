@@ -11,9 +11,9 @@ import { Overlay } from '../components/Overlay';
 
 type DocStatus = 'secured' | 'missing' | 'pending' | 'na' | 'unset';
 interface Doc { index: number; label: string; short: string; status: DocStatus }
-interface Claim { claim_id: number; type: string; id: number | null; title: string; date: string | null; evidence: number; quantity: number; note: string | null; status: 'claimed' | 'planned'; docs: Doc[]; missing?: boolean }
+interface Claim { claim_id: number; type: string; id: number | null; title: string; date: string | null; evidence: number; quantity: number; share?: number; several_authors?: boolean; note: string | null; status: 'claimed' | 'planned'; docs: Doc[]; missing?: boolean }
 interface Suggestion { type: string; id: number; title: string; date: string | null; evidence: number; quantity: number; note: string | null }
-interface Indicator { code: string; title: string; points: number | null; unit: 'each' | 'hour' | 'year' | 'rating'; evidence: string[]; evidence_short: string[]; claims: Claim[]; suggestions: Suggestion[]; estimated: number }
+interface Indicator { code: string; title: string; points: number | null; unit: 'each' | 'hour' | 'year' | 'rating'; shared?: boolean; evidence: string[]; evidence_short: string[]; claims: Claim[]; suggestions: Suggestion[]; estimated: number }
 interface Criterion { code: string; title: string; max: number; bonus: boolean; estimated: number; indicators: Indicator[] }
 interface Kra { code: string; title: string; max: number; estimated: number; criteria: Criterion[] }
 interface Action { claim_id: number; indicator: string; kra: string; record: string; document: string; status: DocStatus; value: number }
@@ -34,14 +34,19 @@ const short = (code: string) => code.replace(/^[IV]+\./, '');
 interface SimpleItem { code: string; title: string; points: number | null; unit: string; done: boolean; na: boolean; note: string; docs: { index: number; label: string; short: string; done: boolean }[] }
 interface Simple { source: string; counts: { total: number; done: number; na: number; docs_total: number; docs_done: number }; kras: { code: string; title: string; max: number; criteria: { code: string; title: string; max: number; bonus: boolean; items: SimpleItem[] }[] }[] }
 interface CycleSummary { ready: number; applicable: number; na: number; docs_done: number; docs_total: number; points: number; projected: number; claims: number; planned: number; kras: { code: string; title: string; max: number; estimated: number }[] }
-interface Cycles { current: { label: string; started_at: string | null; summary: CycleSummary }; saved: { id: number; label: string; started_at: string | null; closed_at: string; summary: CycleSummary }[] }
+interface Cycles { current: { label: string; started_at: string | null; summary: CycleSummary }; open: { id: number | null; label: string; active: boolean }[]; saved: { id: number; label: string; started_at: string | null; closed_at: string; summary: CycleSummary }[] }
 interface SavedCycle { id: number; label: string; started_at: string | null; closed_at: string; summary: CycleSummary; simple: Simple; full: Checklist }
 type Show = 'all' | 'todo' | 'done' | 'na' | 'records' | 'planned';
 const SHOW: [Show, string][] = [['all', 'All'], ['todo', 'To do'], ['done', 'Done'], ['na', 'N/A'], ['records', 'With records'], ['planned', 'Planned goals']];
 const day = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T00:00:00`).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '');
-/** The next cycle's name: years in the name move on by one ("Cycle 2025–2026" → "Cycle 2026–2027"). */
-const nextName = (l: string) => (/\d{4}/.test(l) ? l.replace(/\d{4}/g, (y) => String(Number(y) + 1)) : `${l} (next)`);
-const ptsOf = (ind: Indicator, q: number) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * q) / 100 : ind.points * q);
+/** The next cycle's name: the years move on by the length of the period ("Cycle 2023–2026" → "Cycle 2026–2029"); a single year by three, the circular's period. */
+const nextName = (l: string) => {
+  const ys = (l.match(/\d{4}/g) || []).map(Number);
+  if (!ys.length) return `${l} (next)`;
+  const by = ys.length > 1 ? Math.max(1, ys[ys.length - 1] - ys[0]) : 3;
+  return l.replace(/\d{4}/g, (y) => String(Number(y) + by));
+};
+const ptsOf = (ind: Indicator, q: number, share = 100) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * q) / 100 : (ind.points * q * share) / 100);
 
 /**
  * The Credentials Tracker for DBM-CHED JC No. 3: one table of every Annex A requirement. Each row is ticked with its
@@ -61,6 +66,7 @@ export function CredentialsPage() {
   const [saving, setSaving] = useState(false);
   const [past, setPast] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [opening, setOpening] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const latest = useRef(0);
   const load = useCallback(() => {
@@ -151,6 +157,14 @@ export function CredentialsPage() {
     <div className="page jc-page">
       {head}
 
+      {cyc.open.length > 1 && (
+        <div className="jc-open"><span className="label">Open cycles</span>
+          <div className="seg" role="group" aria-label="Open cycles">
+            {cyc.open.map((o) => <button key={o.id ?? 'current'} aria-pressed={o.active} onClick={() => { if (!o.active) { setRows({}); setRenaming(false); void call(() => api.put('/portfolio/jc/cycles/switch', { id: o.id }), `Now showing “${o.label}”`); } }}>{o.label}</button>)}
+          </div>
+          <span className="faint">Each keeps its own ticks, records, notes and ratings.</span>
+        </div>
+      )}
       <section className="jc-cycle" aria-label="Tracker cycle">
         <span className="code">CYCLE</span>
         {renaming ? (
@@ -163,6 +177,7 @@ export function CredentialsPage() {
         )}
         <span className="faint">{cyc.current.started_at ? `Started ${day(cyc.current.started_at)}` : 'Not started yet'} · saves as you go</span>
         <span className="grow" />
+        {cyc.open.length < 3 && <button className="btn btn-sm" onClick={() => setOpening(true)}><Icon name="plus" />Open another cycle…</button>}
         <button className="btn btn-sm" onClick={() => setPast(true)} disabled={!cyc.saved.length}><Icon name="history" />Past cycles{cyc.saved.length ? ` (${cyc.saved.length})` : ''}</button>
         <button className="btn btn-sm btn-primary" onClick={() => setSaving(true)}><Icon name="check" />Save cycle and start the next…</button>
       </section>
@@ -254,7 +269,7 @@ export function CredentialsPage() {
                   if (!list.length) return null;
                   return [
                     <tr key={cr.code} className="sc-crit-row"><td colSpan={7}>Criterion {cr.code.split('.').pop()} — {cr.title}<span className="faint"> · maximum {cr.max}{cr.bonus ? ' (bonus)' : ''} · estimated {pts(crEst.get(cr.code) || 0)}</span></td></tr>,
-                    cr.code === 'I.A' && c.ratings ? <tr key="ratings" className="jc-detail"><td colSpan={7}><RatingsTable r={c.ratings} onCall={call} /></td></tr> : null,
+                    cr.code === 'I.A' && c.ratings ? <tr key="ratings" className="jc-detail"><td colSpan={7}><RatingsTable r={c.ratings} period={cyc.current.label} onCall={call} /></td></tr> : null,
                     ...list.flatMap((i) => {
                       const ind = inds.get(i.code);
                       const n = ind?.claims.length || 0; const sg = ind?.suggestions.length || 0;
@@ -298,9 +313,31 @@ export function CredentialsPage() {
       </div>
       <p className="faint" style={{ fontSize: 12 }}>{c.note} Source: {c.source}.</p>
       {plan && <ImportDialog plan={plan} setPlan={setPlan} onDone={() => { setPlan(null); dataChanged(); }} />}
-      {saving && <SaveCycleDialog cyc={cyc} onClose={() => setSaving(false)} onDone={(label) => { setSaving(false); toast(`Saved “${label}”. The next cycle has started.`, 'ok'); dataChanged(); }} />}
+      {opening && <OpenCycleDialog cyc={cyc} onClose={() => setOpening(false)} onDone={(l) => { setOpening(false); setRows({}); toast(`Opened “${l}”. Switch between cycles at the top.`, 'ok'); dataChanged(); }} />}
+      {saving && <SaveCycleDialog cyc={cyc} onClose={() => setSaving(false)} onDone={(label) => { setSaving(false); setRows({}); toast(`Saved “${label}” under Past cycles.`, 'ok'); dataChanged(); }} />}
       {past && <PastCycles cyc={cyc} busy={busy} onExport={exportAs} onClose={() => setPast(false)} onChanged={() => dataChanged()} />}
     </div>
+  );
+}
+
+/** A second evaluation period next to the current one, e.g. preparing 2026–2029 while applying for 2023–2026. */
+function OpenCycleDialog({ cyc, onClose, onDone }: { cyc: Cycles; onClose: () => void; onDone: (label: string) => void }) {
+  const { toast } = useApp();
+  const [label, setLabel] = useState(() => nextName(cyc.open[cyc.open.length - 1].label));
+  const [busy, setBusy] = useState(false);
+  return (
+    <Overlay onClose={onClose} label="Open another cycle">
+      <div className="modal jc-cycle-dlg">
+        <header className="modal-head"><span className="code">CYC</span><h2>Open another cycle</h2><button className="icon-btn" aria-label="Close" onClick={onClose}><Icon name="close" /></button></header>
+        <form className="modal-body stack" onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await api.post('/portfolio/jc/cycles/open', { label }); onDone(label); } catch (x) { toast((x as Error).message, 'error'); } finally { setBusy(false); } }}>
+          <p className="muted" style={{ margin: 0 }}>It starts empty. “{cyc.current.label}” stays open exactly as it is, and you can switch between them any time.</p>
+          <label className="field"><span className="label">Name of the new cycle</span><input className="input" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} required data-autofocus /></label>
+          <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy || !label.trim()}>Open cycle</button>
+          </div>
+        </form>
+      </div>
+    </Overlay>
   );
 }
 
@@ -310,6 +347,8 @@ function SaveCycleDialog({ cyc, onClose, onDone }: { cyc: Cycles; onClose: () =>
   const [next, setNext] = useState(() => nextName(cyc.current.label));
   const [reset, setReset] = useState({ ticks: true, claim_docs: true, notes: false, na: false, claims: false, ratings: false });
   const [busy, setBusy] = useState(false);
+  const others = cyc.open.filter((o) => !o.active);
+  const [goOn, setGoOn] = useState<number | null>(others[0]?.id ?? null);
   const sm = cyc.current.summary;
   const OPTS: [keyof typeof reset, string, string][] = [
     ['ticks', 'Untick every requirement and document', 'The checklist starts empty for the new cycle.'],
@@ -321,7 +360,7 @@ function SaveCycleDialog({ cyc, onClose, onDone }: { cyc: Cycles; onClose: () =>
   ];
   async function go() {
     setBusy(true);
-    try { await api.post('/portfolio/jc/cycles', { label, next_label: next, reset }); onDone(label); }
+    try { await api.post('/portfolio/jc/cycles', goOn != null ? { label, continue_with: goOn } : { label, next_label: next, reset }); onDone(label); }
     catch (e) { toast((e as Error).message, 'error'); } finally { setBusy(false); }
   }
   return (
@@ -331,16 +370,21 @@ function SaveCycleDialog({ cyc, onClose, onDone }: { cyc: Cycles; onClose: () =>
         <form className="modal-body stack" onSubmit={(e) => { e.preventDefault(); void go(); }}>
           <p className="muted" style={{ margin: 0 }}>A complete copy of this cycle is kept first — {sm.ready} of {sm.applicable} requirements ready, {sm.claims} record{sm.claims === 1 ? '' : 's'} claimed, {pts(sm.points)} estimated points. You can open and export it any time under Past cycles.</p>
           <label className="field"><span className="label">Save this cycle as</span><input className="input" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={120} required /></label>
-          <label className="field"><span className="label">Name of the next cycle</span><input className="input" value={next} onChange={(e) => setNext(e.target.value)} maxLength={120} required /></label>
+          {others.length > 0 && <label className="field"><span className="label">After saving</span>
+            <select className="select" value={goOn ?? ''} onChange={(e) => setGoOn(e.target.value ? Number(e.target.value) : null)}>
+              {others.map((o) => <option key={o.id} value={o.id as number}>Close it and continue with “{o.label}”</option>)}
+              <option value="">Start a new cycle from this one</option>
+            </select></label>}
+          {goOn == null && <><label className="field"><span className="label">Name of the next cycle</span><input className="input" value={next} onChange={(e) => setNext(e.target.value)} maxLength={120} required /></label>
           <fieldset className="jc-reset"><legend>Start the next cycle with</legend>
             {OPTS.map(([k, t, d]) => (
               <label key={k} className="checkline"><input type="checkbox" className="check" checked={reset[k]} onChange={(e) => setReset((r) => ({ ...r, [k]: e.target.checked }))} disabled={k === 'claim_docs' && reset.claims} />
                 <span>{t}<span className="s">{d}</span></span></label>
             ))}
-          </fieldset>
+          </fieldset></>}
           <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
             <button type="button" className="btn" onClick={onClose}>Cancel</button>
-            <button className="btn btn-primary" disabled={busy || !label.trim() || !next.trim()}>{busy ? 'Saving…' : 'Save cycle and start the next'}</button>
+            <button className="btn btn-primary" disabled={busy || !label.trim() || (goOn == null && !next.trim())}>{busy ? 'Saving…' : goOn != null ? 'Save and continue' : 'Save cycle and start the next'}</button>
           </div>
         </form>
       </div>
@@ -423,7 +467,7 @@ function SnapshotTable({ v }: { v: SavedCycle }) {
                 <td className="c">{i.na ? '—' : i.done ? '☑' : '☐'}</td>
                 <td className="code">{short(i.code)}</td>
                 <td><span className="sc-title">{i.title}</span>{i.note && <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>{i.note}</span>}</td>
-                <td>{i.code === 'I.A.1' || i.code === 'I.A.2' ? (v.full.ratings?.rows || []).map((r) => { const n = i.code === 'I.A.1' ? r.set_rating : r.sef_rating; return n == null ? null : <span key={`r${r.id}`} style={{ display: 'block', fontSize: 13 }}>AY {r.academic_year} {SEM[r.semester]}: {pts(n)}</span>; }) : null}{ind?.claims.map((cl) => <span key={cl.claim_id} style={{ display: 'block', fontSize: 13 }}>{cl.title}{cl.status === 'planned' ? ' (planned)' : ''}</span>)}</td>
+                <td>{i.code === 'I.A.1' || i.code === 'I.A.2' ? (v.full.ratings?.rows || []).map((r) => { const n = i.code === 'I.A.1' ? r.set_rating : r.sef_rating; return n == null ? null : <span key={`r${r.id}`} style={{ display: 'block', fontSize: 13 }}>AY {r.academic_year} {SEM[r.semester]}: {pts(n)}</span>; }) : null}{ind?.claims.map((cl) => <span key={cl.claim_id} style={{ display: 'block', fontSize: 13 }}>{cl.title}{(cl.share ?? 100) !== 100 ? ` (my share ${pts(cl.share as number)}%)` : ''}{cl.status === 'planned' ? ' (planned)' : ''}</span>)}</td>
                 <td className="num">{ind?.estimated ? pts(ind.estimated) : ''}</td>
                 <td>{i.na ? <span className="sc-na-label">Not applicable</span> : <span className="sc-docs">{i.docs.map((d) => <span key={d.index} className={`sc-doc ${d.done ? 'on' : ''}`} title={d.label}>{d.done ? '☑' : '☐'} {d.short}</span>)}</span>}</td>
               </tr>
@@ -437,11 +481,12 @@ function SnapshotTable({ v }: { v: SavedCycle }) {
 
 const SEM: Record<number, string> = { 1: '1st Semester', 2: '2nd Semester', 3: '3rd Term' };
 /** KRA I, Criterion A: the student (SET) and supervisor (SEF) rating of each semester; their averages give the points. */
-function RatingsTable({ r, onCall }: { r: Ratings; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
+function RatingsTable({ r, period, onCall }: { r: Ratings; period: string; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
   const { toast } = useApp();
   const last = r.rows[r.rows.length - 1];
-  // The next semester after the last one entered; an empty table starts with the current evaluation period (August 2023).
-  const next = last ? (last.semester === 1 ? { ay: last.academic_year, sem: 2 } : { ay: last.academic_year.replace(/\d{4}/g, (y) => String(Number(y) + 1)), sem: 1 }) : { ay: '2023-2024', sem: 1 };
+  const y0 = Number(/\d{4}/.exec(period)?.[0] ?? 2023);
+  // The next semester after the last one entered; an empty table starts with the first year in the cycle's name.
+  const next = last ? (last.semester === 1 ? { ay: last.academic_year, sem: 2 } : { ay: last.academic_year.replace(/\d{4}/g, (y) => String(Number(y) + 1)), sem: 1 }) : { ay: `${y0}-${y0 + 1}`, sem: 1 };
   const key = `${next.ay}/${next.sem}`;
   const cell = (row: Rating, k: 'set_rating' | 'sef_rating', name: string) => (
     <input className="input select-sm" inputMode="decimal" key={`${row.id}-${k}-${row[k]}`} defaultValue={row[k] ?? ''} placeholder="—" aria-label={`${name}, AY ${row.academic_year} ${SEM[row.semester]}`}
@@ -552,6 +597,7 @@ function ClaimsDetail({ ind, rated, onCall, onDoc, openRecord }: { ind: Indicato
               <tr>
                 <th className="rec">Record claimed</th>
                 {ind.unit !== 'each' && <th className="q">{qtyLabel}</th>}
+                {ind.shared && <th className="q" title="Your percentage in the Certificate of Contribution; 100 when you are the only author">My share %</th>}
                 {ind.evidence_short.map((h, i) => <th key={i} className="doc" title={ind.evidence[i]}>{h}</th>)}
                 <th className="q">Pts</th><th aria-label="Actions" />
               </tr>
@@ -564,14 +610,20 @@ function ClaimsDetail({ ind, rated, onCall, onDoc, openRecord }: { ind: Indicato
                     <td className="rec">
                       {cl.id && !cl.missing ? <button className="jc-reclink" onClick={() => openRecord(cl.type, cl.id as number)}>{cl.title}</button> : <span>{cl.title}</span>}
                       <span className="meta">{[cl.date, cl.status === 'planned' ? 'planned goal' : null, cl.missing ? 'record deleted' : null, cl.evidence ? `${cl.evidence} file${cl.evidence === 1 ? '' : 's'}` : null, `${done}/${cl.docs.length} documents`].filter(Boolean).join(' · ')}</span>
+                      {ind.shared && cl.several_authors && (cl.share ?? 100) === 100 && <span className="meta jc-coauth">Has co-authors: enter your share</span>}
                       {cl.note && <span className="meta note">{cl.note}</span>}
                     </td>
                     {ind.unit !== 'each' && (
                       <td className="q"><input className="input select-sm" inputMode="decimal" defaultValue={cl.quantity} aria-label={`${qtyLabel} for ${cl.title}`}
                         onBlur={(e) => { const v = Number(e.target.value); if (v && v !== cl.quantity) void onCall(() => api.put(`/portfolio/jc/claims/${cl.claim_id}`, { quantity: v })); }} /></td>
                     )}
+                    {ind.shared && (
+                      <td className="q"><input className="input select-sm" inputMode="decimal" key={cl.share} defaultValue={cl.share ?? 100} aria-label={`My share in percent for ${cl.title}`}
+                        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                        onBlur={(e) => { const el = e.currentTarget; const v = el.value.trim(); if (Number(v) === (cl.share ?? 100) && v) return; el.value = String(cl.share ?? 100); if (v) void onCall(() => api.put(`/portfolio/jc/claims/${cl.claim_id}`, { share: v })); }} /></td>
+                    )}
                     {cl.docs.map((d) => <td key={d.index} className="doc"><DocBox status={d.status} label={`${d.label} — ${cl.title}`} onSet={(st) => onDoc(cl, d, st)} /></td>)}
-                    <td className="q">{cl.status === 'planned' ? <span className="faint">+{pts(ptsOf(ind, cl.quantity))}</span> : pts(ptsOf(ind, cl.quantity))}</td>
+                    <td className="q">{cl.status === 'planned' ? <span className="faint">+{pts(ptsOf(ind, cl.quantity, cl.share))}</span> : pts(ptsOf(ind, cl.quantity, cl.share))}</td>
                     <td className="act">
                       <button className="btn btn-sm btn-ghost" onClick={() => onCall(() => api.put(`/portfolio/jc/claims/${cl.claim_id}`, { status: cl.status === 'planned' ? 'claimed' : 'planned' }), cl.status === 'planned' ? 'Marked as earned' : 'Moved to planned goals')}>{cl.status === 'planned' ? 'Earned' : 'Planned'}</button>
                       <button className="icon-btn sm" aria-label={`Remove the claim “${cl.title}”`} onClick={() => onCall(() => api.del(`/portfolio/jc/claims/${cl.claim_id}`), 'Claim removed')}><Icon name="close" /></button>

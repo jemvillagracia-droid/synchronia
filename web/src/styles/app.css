@@ -3124,3 +3124,8 @@ html[data-theme-switch], html[data-theme-switch] *, html[data-theme-switch] *::b
 .jc-divide > span:first-child { white-space: nowrap; }
 .jc-divide .select { width: 230px; flex: none; }
 .jc-divide .faint { max-width: 640px; font-size: 13px; }
+.jc-open { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: var(--s-3); }
+.jc-open .faint { font-size: 13px; }
+.jc-coauth { color: var(--orange-2, var(--orange)); }
+html:where([data-tone='light']) .jc-coauth { color: #8a5a00; }
+html[data-theme='ultima'] .jc-coauth { color: var(--text); }

@@ -1,0 +1,44 @@
+// Two tracker cycles open at once, and my share of co-authored work, in the real app:
+//   npm run build && xvfb-run -a node scripts/e2e/open-cycles.cjs   (Linux; on Windows omit xvfb-run)
+const { _electron } = require('playwright'); const fs = require('fs'); const path = require('path');
+const S = fs.mkdtempSync(path.join(require('os').tmpdir(), 'synchronia-cycles-')); const R = [];
+const ok = (n, c, d = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : `  ${d}`}`); };
+(async () => {
+  const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S + '/data' } });
+  const w = await app.firstWindow(); await w.waitForSelector('.eva-status', { timeout: 60000 });
+  const b = await app.browserWindow(w); await b.evaluate((b) => { b.unmaximize(); b.setContentSize(1920, 1080); });
+  const api = (m, u, x) => w.evaluate(async ([m, u, x]) => { const r = await fetch('/api' + u, { method: m, headers: { 'Content-Type': 'application/json', 'X-Synchronia': '1' }, body: x ? JSON.stringify(x) : undefined }); return r.json().catch(() => null); }, [m, u, x]);
+  const p = await api('POST', '/records/publications', { title: 'Belonging and grit', authors: 'Santos, M.; Lim, J.; Cruz, A.', status: 'published', publication_type: 'journal_article', publication_date: '2025-03-01' });
+  await api('POST', '/portfolio/jc/claims', { indicator: 'II.A.3', type: 'publications', id: p.id });
+  await w.evaluate(() => { history.pushState({}, '', '/credentials'); dispatchEvent(new PopStateEvent('popstate')); }); await w.waitForSelector('.jc-one');
+  const row = w.locator('[id="req-II.A.3"]'); const est = async () => (await row.locator('td.num').innerText()).trim();
+  await row.locator('.jc-recs').click();
+  ok('A co-authored record says to enter your share', await w.locator('.jc-coauth').isVisible() && await est() === '50');
+  const share = w.getByLabel('My share in percent for Belonging and grit');
+  await share.fill('30'); await share.press('Enter'); await w.waitForTimeout(800);
+  ok('30% of 50 points counts as 15, and the reminder goes', await est() === '15' && await w.locator('.jc-coauth').count() === 0, await est());
+  await share.fill('130'); await share.press('Enter'); await w.waitForTimeout(800);
+  ok('A share over 100 is refused', await share.inputValue() === '30' && await est() === '15');
+  await row.scrollIntoViewIfNeeded(); await w.screenshot({ path: S + '/share.png' });
+  ok('With one cycle there is no switch', await w.locator('.jc-open').count() === 0);
+  await w.getByRole('button', { name: /Open another cycle/ }).click();
+  ok('The next three-year period is suggested', await w.getByLabel('Name of the new cycle').inputValue() === 'Cycle 2026–2029', await w.getByLabel('Name of the new cycle').inputValue());
+  await w.getByRole('button', { name: 'Open cycle', exact: true }).click(); await w.waitForSelector('.jc-open'); await w.waitForTimeout(900);
+  ok('The new cycle is empty', await est() === '' && (await w.locator('.jc-total b').innerText()) === '0');
+  ok('Its ratings start at its own first year', await w.locator('.jc-ratings').getByLabel('Academic year').inputValue() === '2026-2027');
+  await w.locator('[id="req-IV.A.1"] input.sc-main').check(); await w.waitForTimeout(600);
+  const pick = async (n) => { await w.locator('.jc-open').getByRole('button', { name: n }).click(); await w.waitForTimeout(1200); };
+  await pick('Cycle 2023–2026');
+  ok('Switching back shows the first cycle whole', await est() === '15' && !(await w.locator('[id="req-IV.A.1"] input.sc-main').isChecked()));
+  await w.evaluate(() => window.scrollTo(0, 0)); await w.locator('.jc-open').scrollIntoViewIfNeeded(); await w.screenshot({ path: S + '/cycles.png' });
+  await pick('Cycle 2026–2029');
+  ok('…and the second keeps its tick', await w.locator('[id="req-IV.A.1"] input.sc-main').isChecked());
+  await pick('Cycle 2023–2026');
+  await w.getByRole('button', { name: /Save cycle and start/ }).click(); await w.waitForSelector('.jc-cycle-dlg');
+  ok('Saving offers to continue with the other open cycle', /continue with “Cycle 2026–2029”/.test(await w.getByLabel('After saving').locator('option:checked').innerText()));
+  await w.screenshot({ path: S + '/save.png' });
+  await w.getByRole('button', { name: 'Save and continue' }).click(); await w.waitForTimeout(1500);
+  ok('The first is saved, the second goes on with its tick', /Cycle 2026–2029/.test(await w.locator('.jc-cycle').innerText()) && await w.locator('.jc-open').count() === 0 && await w.locator('[id="req-IV.A.1"] input.sc-main').isChecked() && (await api('GET', '/portfolio/jc/cycles')).saved[0].summary.points === 15);
+  console.log(`${R.filter(Boolean).length}/${R.length} checks passed — screenshots in ${S}`);
+  await app.close(); process.exit(R.every(Boolean) ? 0 : 1);
+})().catch((e) => { console.log('fatal', e.message); process.exit(2); });

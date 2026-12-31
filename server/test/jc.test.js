@@ -120,7 +120,7 @@ test('cycles: save the whole tracker, reset only what is chosen, and keep past c
   jc.setSimple(db, u2, 'II.A.3', { na: true });
   let c = jc.cycles(db, u2);
   assert.equal(c.saved.length, 0);
-  assert.match(c.current.label, /^Cycle \d{4}$/, 'the first cycle is named after the year');
+  assert.equal(c.current.label, 'Cycle 2023–2026', 'the circular’s first period');
   assert.equal(c.current.summary.ready, 1); assert.equal(c.current.summary.claims, 1);
   const pointsBefore = jc.checklist(db, u2).total;
   assert.ok(pointsBefore > 0);
@@ -259,6 +259,49 @@ test('ratings follow the circular’s own worked example (Section 9): 90.50 → 
   const c = jc.checklist(db, u4);
   assert.deepEqual([c.ratings.set_average, ind(c, 'I.A.1').estimated, c.ratings.sef_average, ind(c, 'I.A.2').estimated], [90.5, 32.58, 92, 22.08]);
   assert.equal(c.kras[0].criteria[0].estimated, 54.66);
+});
+
+test('co-authored work earns my share only (circular’s example: 50 × 30% = 15)', async () => {
+  const u5 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('s@x.local', '!')").run().lastInsertRowid);
+  db.prepare('INSERT OR IGNORE INTO user_profiles (user_id) VALUES (?)').run(u5);
+  const mk = (title, authors) => repo.create(db, u5, 'publications', { title, authors, status: 'published', publication_type: 'journal_article' }).id;
+  const a = mk('Shared', 'Cruz, A.; Reyes, B.; Lim, C.'); const b = mk('Alone', 'Cruz, A.');
+  jc.addClaim(db, u5, { indicator: 'II.A.3', type: 'publications', id: a, share: 30 }); jc.addClaim(db, u5, { indicator: 'II.A.3', type: 'publications', id: b });
+  let i = ind(jc.checklist(db, u5), 'II.A.3');
+  assert.equal(i.shared, true); assert.equal(i.estimated, 65);
+  assert.deepEqual(i.claims.map((x) => [x.share, !!x.several_authors]), [[30, true], [100, false]]);
+  jc.updateClaim(db, u5, i.claims[0].claim_id, { share: '50' }); assert.equal(ind(jc.checklist(db, u5), 'II.A.3').estimated, 75);
+  for (const share of [0, -5, 101, 'x']) assert.throws(() => jc.updateClaim(db, u5, i.claims[0].claim_id, { share }), { status: 422 });
+  assert.throws(() => jc.addClaim(db, u5, { indicator: 'IV.A.1', type: 'note', note: 'PAP', share: 50 }), { status: 422 }, 'memberships are not divided');
+  const x = await jc.exportSimple(db, u5, { format: 'xlsx' });
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(path.join(tmp, 'exports', 'reports', x.file_name));
+  let text = ''; wb.worksheets[0].eachRow((r) => { text += JSON.stringify(r.values); });
+  assert.match(text, /Shared \(my share 50%\)/);
+});
+
+test('two cycles open at once: separate contents, switched without loss, closed one at a time', () => {
+  const u6 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('t@x.local', '!')").run().lastInsertRowid);
+  db.prepare('INSERT OR IGNORE INTO user_profiles (user_id) VALUES (?)').run(u6);
+  jc.setSimple(db, u6, 'IV.A.1', { done: true, note: 'card' }); jc.setSimple(db, u6, 'I.B.1.1', { na: true });
+  jc.addClaim(db, u6, { indicator: 'II.A.3', type: 'note', note: 'Article', share: 40, docs: { 0: 'secured' } });
+  jc.saveRating(db, u6, { academic_year: '2023-2024', semester: 1, set_rating: 90 });
+  const state = () => { const c = jc.checklist(db, u6); const s = jc.simpleChecklist(db, u6); const strip = JSON.parse(JSON.stringify({ k: c.kras, r: c.ratings, s: s.kras, t: c.total })); strip.k.forEach((k) => k.criteria.forEach((x) => x.indicators.forEach((i) => i.claims.forEach((q) => delete q.claim_id)))); strip.r.rows.forEach((r) => delete r.id); return strip; };
+  const first = state();
+  let c = jc.openCycle(db, u6, { label: 'Cycle 2026–2029' });
+  assert.deepEqual(c.open.map((o) => [o.label, o.active]), [['Cycle 2023–2026', false], ['Cycle 2026–2029', true]]);
+  assert.equal(jc.checklist(db, u6).total, 0); assert.equal(jc.simpleChecklist(db, u6).counts.done, 0); assert.equal(jc.ratings(db, u6).rows.length, 0);
+  jc.setSimple(db, u6, 'IV.B.2.1', { done: true }); const second = state();
+  assert.throws(() => jc.openCycle(db, u6, { label: 'cycle 2023–2026' }), { status: 409 });
+  assert.throws(() => jc.renameCurrentCycle(db, u6, { label: 'Cycle 2023–2026' }), { status: 409 });
+  const other = () => jc.cycles(db, u6).open.find((o) => !o.active).id;
+  jc.switchCycle(db, u6, { id: other() }); assert.deepEqual(state(), first, 'the first cycle comes back whole');
+  jc.switchCycle(db, u6, { id: other() }); assert.deepEqual(state(), second);
+  jc.switchCycle(db, u6, { id: other() });
+  assert.throws(() => jc.switchCycle(db, uid, { id: other() }), { status: 404 }, 'another user cannot open it');
+  assert.throws(() => jc.saveCycle(db, u6, { next_label: 'Cycle 2026–2029' }), { status: 409 });
+  c = jc.saveCycle(db, u6, { continue_with: other() });
+  assert.equal(c.current.label, 'Cycle 2026–2029'); assert.equal(c.open.length, 1); assert.equal(c.saved[0].label, 'Cycle 2023–2026');
+  assert.deepEqual(state(), second); assert.equal(jc.getCycle(db, u6, c.saved_id).full.total, first.t);
 });
 
 test('deadline alerts: once each at 7 days, 1 day and the day; a moved date starts again; done tasks stay quiet', async () => {

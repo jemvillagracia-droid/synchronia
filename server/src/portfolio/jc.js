@@ -283,7 +283,17 @@ function docsOf(ind, claim) {
 }
 
 /** Points an indicator contributes for a claimed quantity (ratings are 0–100, scaled to the indicator's weight). */
-const pointsFor = (ind, quantity) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * Math.min(100, Math.max(0, quantity))) / 100 : ind.points * quantity);
+const pointsFor = (ind, quantity, share = 100) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * Math.min(100, Math.max(0, quantity))) / 100 : (ind.points * quantity * share) / 100);
+/** Requirements that ask for a Certificate of Contribution: co-authored work earns only the agreed share. */
+const SHARED = (ind) => ind.evidence.some((e) => /co-(authors|inventors|creators)/i.test(e));
+/** More than one name in an authors field ("Cruz, A.; Reyes, B.", "Cruz & Reyes", "Cruz et al."). */
+const severalAuthors = (v) => { const a = String(v || ''); return /;|&|\band\b|\bet al/i.test(a) || (a.match(/,/g) || []).length >= 3; };
+function cleanShare(ind, v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0 || n > 100) throw new HttpError(422, 'Enter your share of the work, above 0 and up to 100%', { share: 'Above 0, up to 100' });
+  if (n !== 100 && !SHARED(ind)) throw new HttpError(422, 'This requirement does not divide points by contribution', { share: 'Not used here' });
+  return n;
+}
 
 // ── KRA I ratings: SET and SEF per semester; the averages give the points of I.A.1 and I.A.2 ──
 const RATING_OF = { 'I.A.1': 'set_rating', 'I.A.2': 'sef_rating' };
@@ -344,7 +354,7 @@ export function checklist(db, userId) {
     const rows = recordsOf(db, userId, type);
     const ev = evidenceCounts(db, RESOURCES[type], rows.map((r) => r.id));
     for (const r of rows) {
-      const info = { type, id: r.id, ...label(type, r), evidence: ev[r.id] || 0 };
+      const info = { type, id: r.id, ...label(type, r), evidence: ev[r.id] || 0, ...(severalAuthors(r.authors) ? { several_authors: true } : {}) };
       byKey.set(`${type}:${r.id}`, info);
       const s = suggest(type, r);
       if (s && INDICATORS.has(s.indicator)) (suggestions.get(s.indicator) || suggestions.set(s.indicator, []).get(s.indicator)).push({ ...info, quantity: s.quantity || 1, note: s.note || null });
@@ -359,18 +369,18 @@ export function checklist(db, userId) {
       const sub = new Map();
       const indicators = c.indicators.map((ind) => {
         const mine = claims.filter((x) => x.indicator === ind.code).map((x) => ({
-          claim_id: x.id, quantity: x.quantity, note: x.note, status: x.status, docs: docsOf(ind, x),
+          claim_id: x.id, quantity: x.quantity, share: x.share, note: x.note, status: x.status, docs: docsOf(ind, x),
           ...(x.entity_type === 'note' ? { type: 'note', id: null, title: x.note || 'Claim without a record', date: null, evidence: 0 } : byKey.get(`${x.entity_type}:${x.entity_id}`) || { type: x.entity_type, id: x.entity_id, title: 'Record no longer in the portfolio', date: null, evidence: 0, missing: true }),
         }));
         const counted = mine.filter((m) => !m.missing && m.status === 'claimed');
         // A rating counts as an average, never a sum: from the semester table when it has ratings, else from the claims.
         const avg = ind.unit === 'rating' ? averages[ind.code] ?? mean(counted.map((m) => m.quantity)) : null;
-        let pts = ind.unit === 'rating' ? (avg == null ? 0 : pointsFor(ind, avg)) : counted.reduce((n, m) => n + pointsFor(ind, m.quantity), 0);
-        projected += mine.filter((m) => m.status === 'planned').reduce((n, m) => n + pointsFor(ind, m.quantity), 0);
+        let pts = ind.unit === 'rating' ? (avg == null ? 0 : pointsFor(ind, avg)) : counted.reduce((n, m) => n + pointsFor(ind, m.quantity, m.share), 0);
+        projected += mine.filter((m) => m.status === 'planned').reduce((n, m) => n + pointsFor(ind, m.quantity, m.share), 0);
         const cap = SUBCAPS.find(([p]) => ind.code.startsWith(p));
         if (cap) { const used = sub.get(cap[0]) || 0; pts = Math.min(pts, Math.max(0, cap[1] - used)); sub.set(cap[0], used + pts); }
         crit += pts;
-        return { ...ind, evidence_short: ind.evidence.map(shortOf), claims: mine, estimated: Math.round(pts * 100) / 100,
+        return { ...ind, shared: SHARED(ind), evidence_short: ind.evidence.map(shortOf), claims: mine, estimated: Math.round(pts * 100) / 100,
           suggestions: (suggestions.get(ind.code) || []).filter((s) => !claimed.has(`${s.type}:${s.id}`)) };
       });
       const capped = Math.min(crit, c.max);
@@ -386,7 +396,7 @@ export function checklist(db, userId) {
   const docs = earned.flatMap((c) => c.docs);
   // What to do next: missing or pending documents, the highest-value claims first.
   const actions = earned.flatMap((c) => c.docs.filter((d) => d.status === 'missing' || d.status === 'pending' || d.status === 'unset')
-    .map((d) => ({ claim_id: c.claim_id, indicator: c.ind.code, kra: c.kra, record: c.title, document: d.label, status: d.status, value: pointsFor(c.ind, c.quantity) })))
+    .map((d) => ({ claim_id: c.claim_id, indicator: c.ind.code, kra: c.kra, record: c.title, document: d.label, status: d.status, value: pointsFor(c.ind, c.quantity, c.share) })))
     .sort((a, b) => (a.status === 'missing' ? 0 : a.status === 'unset' ? 1 : 2) - (b.status === 'missing' ? 0 : b.status === 'unset' ? 1 : 2) || b.value - a.value).slice(0, 40);
   return {
     source: SOURCE, kras, ratings: rated, total: Math.round(total * 100) / 100, projected: Math.round(projected * 100) / 100,
@@ -411,15 +421,16 @@ export function addClaim(db, userId, body = {}) {
   const note = body.note == null ? null : String(body.note).trim().slice(0, 500) || null;
   const status = body.status === 'planned' ? 'planned' : 'claimed';
   const docs = cleanDocs(ind, body.docs);
+  const share = body.share == null || body.share === '' ? 100 : cleanShare(ind, body.share);
   if (body.type === 'note' || !body.type) {
     if (!note) throw new HttpError(422, 'Describe what you are claiming', { note: 'Required when no record is chosen' });
-    return tx(db, () => db.prepare("INSERT INTO jc_claims (user_id, indicator, entity_type, entity_id, quantity, note, status, docs_json) VALUES (?, ?, 'note', (SELECT COALESCE(MAX(entity_id), 0) + 1 FROM jc_claims WHERE user_id = ? AND entity_type = 'note'), ?, ?, ?, ?) RETURNING id").get(userId, ind.code, userId, quantity, note, status, docs));
+    return tx(db, () => db.prepare("INSERT INTO jc_claims (user_id, indicator, entity_type, entity_id, quantity, note, status, docs_json, share) VALUES (?, ?, 'note', (SELECT COALESCE(MAX(entity_id), 0) + 1 FROM jc_claims WHERE user_id = ? AND entity_type = 'note'), ?, ?, ?, ?, ?) RETURNING id").get(userId, ind.code, userId, quantity, note, status, docs, share));
   }
   if (!SOURCES.includes(body.type)) throw new HttpError(422, 'That kind of record cannot be claimed here', { type: SOURCES.join(', ') });
   const r = RESOURCES[body.type];
   if (!db.prepare(`SELECT 1 FROM ${r.table} WHERE id = ? AND user_id = ? AND deleted_at IS NULL`).get(Number(body.id), userId)) throw new HttpError(404, `${r.label} not found`);
   try {
-    return db.prepare('INSERT INTO jc_claims (user_id, indicator, entity_type, entity_id, quantity, note, status, docs_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id').get(userId, ind.code, body.type, Number(body.id), quantity, note, status, docs);
+    return db.prepare('INSERT INTO jc_claims (user_id, indicator, entity_type, entity_id, quantity, note, status, docs_json, share) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id').get(userId, ind.code, body.type, Number(body.id), quantity, note, status, docs, share);
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That record is already claimed under this indicator');
     throw e;
@@ -449,11 +460,13 @@ export function updateClaim(db, userId, id, body = {}) {
   if (!Number.isFinite(q) || q <= 0 || q > (ind.unit === 'rating' ? 100 : 1000)) throw new HttpError(422, 'Enter a valid quantity', { quantity: ind.unit === 'rating' ? '1–100' : 'More than 0' });
   const note = 'note' in body ? (String(body.note || '').trim().slice(0, 500) || null) : c.note;
   const status = 'status' in body ? (body.status === 'planned' ? 'planned' : 'claimed') : c.status;
+  // Moved to a requirement that does not divide points, a claim counts in full again.
+  const share = 'share' in body ? cleanShare(ind, body.share) : SHARED(ind) ? c.share : 100;
   let base = {}; try { base = JSON.parse(c.docs_json || '{}') || {}; } catch { base = {}; }
   // A different indicator has a different document list, so its statuses start afresh.
   const docs = ind.code === c.indicator ? cleanDocs(ind, body.docs, base) : cleanDocs(ind, body.docs);
   try {
-    db.prepare('UPDATE jc_claims SET indicator = ?, quantity = ?, note = ?, status = ?, docs_json = ? WHERE id = ?').run(ind.code, q, note, status, docs, c.id);
+    db.prepare('UPDATE jc_claims SET indicator = ?, quantity = ?, note = ?, status = ?, docs_json = ?, share = ? WHERE id = ?').run(ind.code, q, note, status, docs, share, c.id);
   } catch (e) { if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'That record is already claimed under that indicator'); throw e; }
   return { id: c.id };
 }
@@ -470,7 +483,7 @@ export { INDICATORS };
 const MARK = { secured: '✔', missing: '✘', pending: '…', na: '—', unset: '☐' };
 const MARK_WORD = { secured: 'Secured', missing: 'Missing', pending: 'Pending', na: 'N/A', unset: 'Not checked' };
 const numTxt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ''));
-const claimPts = (ind, cl) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * cl.quantity) / 100 : ind.points * cl.quantity);
+const claimPts = (ind, cl) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * cl.quantity) / 100 : (ind.points * cl.quantity * (cl.share ?? 100)) / 100);
 
 export async function exportChecklist(db, userId, { format = 'docx' } = {}, { pdfRenderer } = {}) {
   if (!['docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(422, 'Choose Word, PDF or Excel');
@@ -717,7 +730,7 @@ export async function exportSimple(db, userId, { format = 'xlsx', cycle_id: cycl
     if (!rows.length) return [];
     return [`Average ${numTxt(k === 'set_rating' ? full.ratings.set_average : full.ratings.sef_average)} (${rows.map((r) => `AY ${r.academic_year} ${SEMESTERS[r.semester]}: ${numTxt(r[k])}`).join(', ')})`];
   };
-  const recs = (i) => [...rated(i), ...(byCode.get(i.code)?.claims || []).map((cl) => `${cl.title}${cl.status === 'planned' ? ' (planned)' : ''}`)].join('; ');
+  const recs = (i) => [...rated(i), ...(byCode.get(i.code)?.claims || []).map((cl) => `${cl.title}${(cl.share ?? 100) !== 100 ? ` (my share ${numTxt(cl.share)}%)` : ''}${cl.status === 'planned' ? ' (planned)' : ''}`)].join('; ');
   const est = (i) => { const v = byCode.get(i.code)?.estimated || 0; return v ? numTxt(v) : ''; };
   const docsTxt = (i) => (i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '));
   const line = `${cycleName} · ${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents · estimated ${numTxt(full.total)} of 400 points${full.projected ? ` (+${numTxt(full.projected)} planned)` : ''}`;
@@ -777,10 +790,11 @@ const cleanLabel = (v, what) => {
 function currentCycle(db, userId) {
   const r = db.prepare('SELECT label, started_at FROM jc_cycle_current WHERE user_id = ?').get(userId);
   if (r) return r;
-  // Before any cycle is saved, the current one is named after the year and starts with the first tick or claim.
+  // Before any cycle is named, the current one is the circular's first period (August 2023 to July 2026) and starts
+  // with the first tick or claim.
   const first = db.prepare(`SELECT MIN(t) t FROM (SELECT MIN(updated_at) t FROM jc_checklist WHERE user_id = ?
     UNION ALL SELECT MIN(created_at) FROM jc_claims WHERE user_id = ? UNION ALL SELECT MIN(created_at) FROM jc_ratings WHERE user_id = ?)`).get(userId, userId, userId).t;
-  return { label: `Cycle ${new Date().getFullYear()}`, started_at: first ? String(first).slice(0, 10) : null };
+  return { label: 'Cycle 2023–2026', started_at: first ? String(first).slice(0, 10) : null };
 }
 function summaryOf(simple, full) {
   return {
@@ -790,10 +804,61 @@ function summaryOf(simple, full) {
   };
 }
 
+// ── Two cycles open at once: the one on screen lives in the tracker's tables, the others wait in jc_open_cycles ──
+const CYCLE_TABLES = ['jc_claims', 'jc_checklist', 'jc_ratings'];
+const MAX_OPEN = 3;
+const openCycles = (db, userId) => [{ id: null, label: currentCycle(db, userId).label, active: true },
+  ...db.prepare('SELECT id, label FROM jc_open_cycles WHERE user_id = ?').all(userId).map((r) => ({ ...r, active: false }))]
+  .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }) || (a.id ?? 0) - (b.id ?? 0));
+const sameLabel = (db, userId, label, exceptId = null) => db.prepare('SELECT id, label FROM jc_open_cycles WHERE user_id = ?').all(userId).some((r) => r.id !== exceptId && r.label.toLowerCase() === label.toLowerCase());
+const setCurrent = (db, userId, label, startedAt) => db.prepare(`INSERT INTO jc_cycle_current (user_id, label, started_at) VALUES (?, ?, ?)
+  ON CONFLICT (user_id) DO UPDATE SET label = excluded.label, started_at = excluded.started_at`).run(userId, label, startedAt);
+const clearTracker = (db, userId) => { for (const t of CYCLE_TABLES) db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(userId); };
+/** Puts the cycle on screen away, complete. Call inside a transaction. */
+function park(db, userId) {
+  const cur = currentCycle(db, userId);
+  const data = Object.fromEntries(CYCLE_TABLES.map((t) => [t, db.prepare(`SELECT * FROM ${t} WHERE user_id = ?`).all(userId)]));
+  db.prepare('INSERT INTO jc_open_cycles (user_id, label, started_at, data_json) VALUES (?, ?, ?, ?)').run(userId, cur.label, cur.started_at, JSON.stringify(data));
+  clearTracker(db, userId);
+}
+/** Brings a waiting cycle back into the (empty) tracker tables. Call inside a transaction. */
+function unpark(db, userId, row) {
+  const data = JSON.parse(row.data_json);
+  for (const t of CYCLE_TABLES) {
+    const known = new Set(db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name));
+    for (const r of data[t] || []) {
+      const cols = Object.keys(r).filter((k) => known.has(k) && k !== 'id');
+      db.prepare(`INSERT INTO ${t} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map((k) => (k === 'user_id' ? userId : r[k])));
+    }
+  }
+  setCurrent(db, userId, row.label, row.started_at);
+  db.prepare('DELETE FROM jc_open_cycles WHERE id = ? AND user_id = ?').run(row.id, userId);
+}
+function waiting(db, userId, id) {
+  const row = db.prepare('SELECT * FROM jc_open_cycles WHERE id = ? AND user_id = ?').get(Number(id), userId);
+  if (!row) throw new HttpError(404, 'That open cycle no longer exists');
+  return row;
+}
+/** Opens another, empty cycle next to the current one and shows it. */
+export function openCycle(db, userId, body = {}) {
+  const label = cleanLabel(body.label, 'new cycle');
+  if (label.toLowerCase() === currentCycle(db, userId).label.toLowerCase() || sameLabel(db, userId, label)) throw new HttpError(409, 'A cycle with that name is already open', { label: 'Already open' });
+  if (openCycles(db, userId).length >= MAX_OPEN) throw new HttpError(422, `At most ${MAX_OPEN} cycles can be open. Save one first.`);
+  tx(db, () => { park(db, userId); setCurrent(db, userId, label, new Date().toISOString().slice(0, 10)); });
+  return cycles(db, userId);
+}
+export function switchCycle(db, userId, body = {}) {
+  const row = waiting(db, userId, body.id);
+  tx(db, () => { park(db, userId); unpark(db, userId, row); });
+  return cycles(db, userId);
+}
+
 export function cycles(db, userId) {
   const simple = simpleChecklist(db, userId); const full = checklist(db, userId);
   return {
     current: { ...currentCycle(db, userId), summary: summaryOf(simple, full) },
+    // Every cycle open now, by name, so the switch keeps its order whichever one is on screen.
+    open: openCycles(db, userId),
     saved: db.prepare('SELECT id, label, started_at, closed_at, summary_json FROM jc_cycles WHERE user_id = ? ORDER BY closed_at DESC, id DESC').all(userId)
       .map((r) => ({ id: r.id, label: r.label, started_at: r.started_at, closed_at: r.closed_at, summary: JSON.parse(r.summary_json) })),
   };
@@ -802,6 +867,7 @@ export function cycles(db, userId) {
 export function renameCurrentCycle(db, userId, body = {}) {
   const label = cleanLabel(body.label, 'cycle');
   const cur = currentCycle(db, userId);
+  if (sameLabel(db, userId, label)) throw new HttpError(409, 'Another open cycle has that name', { label: 'Already open' });
   db.prepare(`INSERT INTO jc_cycle_current (user_id, label, started_at) VALUES (?, ?, ?)
     ON CONFLICT (user_id) DO UPDATE SET label = excluded.label`).run(userId, label, cur.started_at);
   return cycles(db, userId).current;
@@ -816,7 +882,10 @@ export function renameCurrentCycle(db, userId, body = {}) {
 export function saveCycle(db, userId, body = {}) {
   const cur = currentCycle(db, userId);
   const label = cleanLabel(body.label ?? cur.label, 'cycle you are saving');
-  const next = cleanLabel(body.next_label, 'next cycle');
+  // With another cycle already open, saving can close this one and go on with that one instead of starting a new one.
+  const goOn = body.continue_with != null ? waiting(db, userId, body.continue_with) : null;
+  const next = goOn ? goOn.label : cleanLabel(body.next_label, 'next cycle');
+  if (!goOn && sameLabel(db, userId, next)) throw new HttpError(409, `“${next}” is already open. Choose to continue with it instead.`, { next_label: 'Already open' });
   const reset = body.reset && typeof body.reset === 'object' ? body.reset : {};
   const bad = Object.keys(reset).filter((k) => !RESET_KEYS.includes(k));
   if (bad.length) throw new HttpError(422, `Unknown reset option: ${bad.join(', ')}`);
@@ -825,6 +894,7 @@ export function saveCycle(db, userId, body = {}) {
     const simple = simpleChecklist(db, userId); const full = checklist(db, userId);
     const id = db.prepare('INSERT INTO jc_cycles (user_id, label, started_at, summary_json, snapshot_json) VALUES (?, ?, ?, ?, ?)')
       .run(userId, label, cur.started_at, JSON.stringify(summaryOf(simple, full)), JSON.stringify({ simple, full })).lastInsertRowid;
+    if (goOn) { clearTracker(db, userId); unpark(db, userId, goOn); return { saved_id: Number(id), ...cycles(db, userId) }; }
     if (reset.ticks) db.prepare('UPDATE jc_checklist SET done = 0, docs_json = NULL, updated_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE user_id = ?').run(userId);
     if (reset.notes) db.prepare('UPDATE jc_checklist SET note = NULL WHERE user_id = ?').run(userId);
     if (reset.na) db.prepare('UPDATE jc_checklist SET na = 0 WHERE user_id = ?').run(userId);
