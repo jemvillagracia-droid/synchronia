@@ -3083,3 +3083,28 @@ html:where([data-tone='light']) .jc-box.missing { border-color: var(--red); colo
 html:where([data-tone='light']) .jc-box.pending { background: #8a5a00; border-color: #8a5a00; color: #fff; }
 html[data-theme='ultima'] .jc-box.pending { background: #555; border-color: #555; color: #fff; }
 html[data-theme='ultima'] :is(.jc-dot, .jc-docbar, .jc-box) { filter: grayscale(1); }
+
+/* ── Lined up: one height for every control in a row, equal boxes side by side, and inner parts on one line ── */
+/* Controls: 36px (regular) and 28px (small), whatever kind they are. */
+.btn { height: auto; min-height: 36px; }
+.btn-sm, .icon-btn.sm { min-height: 28px; }
+.seg { align-items: stretch; min-height: 36px; box-sizing: border-box; }
+.seg button { display: inline-flex; align-items: center; box-sizing: border-box; }
+.select-sm, .input.select-sm { height: 28px; }
+.row > .btn-sm + .seg, .sc-head .seg { min-height: 36px; }
+/* Boxes side by side are the same height. */
+.res-cols, .sc-areas, .cal-layout { align-items: stretch; }
+.res-cols > .panel, .sc-areas > .panel, .cal-layout > .panel { display: flex; flex-direction: column; }
+.res-cols > .panel > .panel-body, .sc-areas > .panel > .panel-body { flex: 1; }
+/* Cards in a grid: the same header height, bars at the same height, footers at the bottom. */
+.cat-card > .between { min-height: 24px; align-items: center; }
+.cat-card > :last-child { margin-top: auto; }
+.jc-kra-tile .t { min-height: 0; height: 2.8em; line-height: 1.4; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.jc-kra-tile .meter { margin-top: auto; }
+.jc-summary .jc-docs .sc-progress-n { color: var(--text-2); font-size: 13px; min-height: 34px; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.jc-summary .jc-docs .sc-progress-n b { font-family: var(--font-cond); font-size: 26px; line-height: 1; color: var(--accent-2); }
+.jc-summary .jc-docs .jc-docbar, .jc-summary .jc-ready .meter { margin-top: auto; }
+.jc-summary > .jc-docs { justify-content: flex-start; }
+.tmr-controls .input.select-sm { height: 36px; }
+/* Every panel header is one height, with or without a button in it. */
+.panel-head { box-sizing: border-box; min-height: 40px; }

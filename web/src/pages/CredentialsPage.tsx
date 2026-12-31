@@ -186,10 +186,10 @@ export function CredentialsPage() {
         </div>
         <div className="jc-docs">
           <span className="label">Documents of claimed records</span>
+          <span className="sc-progress-n"><b>{c.counts.docs_secured}</b> {c.counts.docs_total ? `of ${c.counts.docs_total} secured (${docsPct}%) · ${c.counts.docs_missing} missing · ${c.counts.docs_pending} pending · ${c.counts.docs_unchecked} not yet checked` : 'secured · no records claimed yet'}</span>
           <span className="jc-docbar" aria-label={`${c.counts.docs_secured} of ${c.counts.docs_total} documents secured`}>
             {(['secured', 'pending', 'missing', 'unchecked'] as const).map((k) => { const n = c.counts[`docs_${k}` as const]; return n ? <i key={k} className={k} style={{ flexGrow: n }} /> : null; })}
           </span>
-          <span className="faint">{c.counts.docs_total ? `${c.counts.docs_secured} secured (${docsPct}%) · ${c.counts.docs_missing} missing · ${c.counts.docs_pending} pending · ${c.counts.docs_unchecked} not yet checked` : 'No records claimed yet'}</span>
         </div>
       </div>
 
