@@ -104,7 +104,7 @@ export function SyllabusPage() {
     <div className="page doc-page">
       <div className="doc-head">
         <div className="doc-title">
-          <div className="crumb"><span className="bar" /><span className="label"><Link to="/academic">Academic Workspace</Link> · <Link to={`/academic/courses/${v.syllabus.course_id}`}>{v.course?.code}</Link> · Syllabus</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Teaching records · <Link to={`/academic/courses/${v.syllabus.course_id}`}>{v.course?.code}</Link> · Syllabus</span></div>
           <h1>{v.course?.code} · {v.syllabus.version_label}</h1>
           <div className="faint" style={{ fontSize: 13 }}>{[v.course?.title, v.syllabus.academic_year, humanize(v.syllabus.semester || ''), humanize(v.syllabus.status)].filter(Boolean).join(' · ')}</div>
         </div>

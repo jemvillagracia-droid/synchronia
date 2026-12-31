@@ -1315,7 +1315,7 @@ export function MoodboardPage() {
     <div className="page mb-page">
       <div className="mb-head">
         <div style={{ minWidth: 0 }}>
-          <div className="crumb"><span className="bar" /><span className="label"><Link to="/moodboard">Idea Moodboard</Link> · {CONTEXT[board.context_type]}</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Command Center · <Link to="/moodboard">Idea Moodboard</Link> · {CONTEXT[board.context_type]}</span></div>
           <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <h1 className="mb-title">{board.title}</h1>
             <select className="select mb-switch" value={board.id} onChange={(e) => navigate(`/moodboard/${e.target.value}`)} aria-label="Switch board">

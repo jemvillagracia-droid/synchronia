@@ -110,6 +110,70 @@ test('simple checklist: not applicable leaves the count, clears ticks, and can b
   assert.equal(c.na, before.na); assert.equal(c.total, before.total);
 });
 
+test('cycles: save the whole tracker, reset only what is chosen, and keep past cycles to view and export', async () => {
+  const u2 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('cy@x.local', '!')").run().lastInsertRowid);
+  db.prepare('INSERT OR IGNORE INTO user_profiles (user_id) VALUES (?)').run(u2);
+  const rec = repo.create(db, u2, 'trainings', { title: 'Cycle seminar', start_date: '2025-03-01', role: 'participant' });
+  const claim = jc.addClaim(db, u2, { indicator: 'IV.B.2.1', type: 'trainings', id: rec.id });
+  jc.updateClaim(db, u2, claim.claim_id ?? claim.id, { docs: { 0: 'secured' } });
+  jc.setSimple(db, u2, 'IV.A.1', { done: true, note: 'PAP member' });
+  jc.setSimple(db, u2, 'II.A.3', { na: true });
+  let c = jc.cycles(db, u2);
+  assert.equal(c.saved.length, 0);
+  assert.match(c.current.label, /^Cycle \d{4}$/, 'the first cycle is named after the year');
+  assert.equal(c.current.summary.ready, 1); assert.equal(c.current.summary.claims, 1);
+  const pointsBefore = jc.checklist(db, u2).total;
+  assert.ok(pointsBefore > 0);
+  assert.throws(() => jc.saveCycle(db, u2, { next_label: '' }), /Give the next cycle a name/);
+  assert.throws(() => jc.saveCycle(db, u2, { next_label: 'Next', reset: { everything: true } }), /Unknown reset option/);
+  assert.equal(jc.cycles(db, u2).saved.length, 0, 'a refused save changes nothing');
+
+  // Save, resetting ticks and claim documents but keeping notes, N/A and the claims.
+  let r = jc.saveCycle(db, u2, { label: 'Cycle 2025–2026', next_label: 'Cycle 2026–2027', reset: { ticks: true, claim_docs: true } });
+  assert.equal(r.saved.length, 1); assert.equal(r.current.label, 'Cycle 2026–2027');
+  let s = jc.simpleChecklist(db, u2);
+  const item = (x, code) => x.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.items)).find((i) => i.code === code);
+  assert.ok(!item(s, 'IV.A.1').done && !item(s, 'IV.A.1').docs.some((d) => d.done), 'ticks reset');
+  assert.equal(item(s, 'IV.A.1').note, 'PAP member', 'notes kept');
+  assert.ok(item(s, 'II.A.3').na, 'N/A kept');
+  let full = jc.checklist(db, u2);
+  assert.equal(full.counts.claims, 1, 'claims kept');
+  assert.ok(ind(full, 'IV.B.2.1').claims[0].docs.every((d) => d.status === 'unset'), 'claim document statuses reset');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM training_records WHERE user_id = ? AND deleted_at IS NULL').get(u2).n, 1, 'the portfolio record is untouched');
+
+  // The saved cycle is a faithful, read-only copy.
+  const saved = jc.getCycle(db, u2, r.saved_id);
+  assert.equal(saved.label, 'Cycle 2025–2026');
+  assert.ok(item(saved.simple, 'IV.A.1').done, 'the saved copy keeps the ticks');
+  assert.equal(ind(saved.full, 'IV.B.2.1').claims[0].docs[0].status, 'secured');
+  assert.equal(saved.summary.points, pointsBefore);
+  jc.setSimple(db, u2, 'IV.A.1', { done: true });
+  assert.equal(item(jc.getCycle(db, u2, r.saved_id).simple, 'IV.A.1').note, 'PAP member', 'later changes do not alter it');
+  for (const format of ['xlsx', 'docx']) {
+    const x = await jc.exportSimple(db, u2, { format, cycle_id: r.saved_id });
+    assert.ok(x.validation.ok, `${format} of a saved cycle`); assert.match(x.file_name, /Cycle_2025/);
+  }
+  const cur = await jc.exportSimple(db, u2, { format: 'xlsx' });
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(path.join(tmp, 'exports', 'reports', cur.file_name));
+  const txt = []; wb.worksheets[0].eachRow((row) => txt.push(row.values.join(' | ')));
+  assert.ok(txt.some((l) => /Records claimed/.test(l)) && txt.some((l) => /IV\.B\.2\.1.*Cycle seminar/.test(l)), 'the export lists the records claimed under each requirement');
+  assert.match(txt[1], /Cycle 2026–2027 · \d+ of \d+ applicable requirements ready/, 'it names the cycle');
+
+  // A second save that clears everything chosen: claims, notes and N/A.
+  r = jc.saveCycle(db, u2, { next_label: 'Cycle 2027', reset: { ticks: true, notes: true, na: true, claims: true } });
+  assert.equal(r.saved.length, 2); assert.equal(r.saved[0].label, 'Cycle 2026–2027', 'the cycle keeps the name it was given, newest first');
+  s = jc.simpleChecklist(db, u2);
+  assert.equal(s.counts.done + s.counts.na, 0); assert.ok(!item(s, 'IV.A.1').note);
+  full = jc.checklist(db, u2);
+  assert.equal(full.counts.claims, 0, 'claims cleared');
+  assert.equal(ind(full, 'IV.B.2.1').suggestions.length, 1, 'the record is suggested again for the new cycle');
+  assert.equal(jc.renameCurrentCycle(db, u2, { label: 'AY 2027–2028' }).label, 'AY 2027–2028');
+  jc.deleteCycle(db, u2, r.saved[1].id);
+  assert.equal(jc.cycles(db, u2).saved.length, 1);
+  assert.throws(() => jc.getCycle(db, u2, r.saved[1].id), /no longer exists/);
+  assert.throws(() => jc.getCycle(db, uid, r.saved[0].id), /no longer exists/, 'another user cannot open it');
+});
+
 test('the reclassification CV follows the four KRAs and the analyzer checks them', () => {
   const r = cv.createCv(db, uid, { name: 'Reclassification CV', cv_type: 'reclassification' });
   const secs = db.prepare('SELECT section_key, heading, visible FROM cv_sections WHERE cv_profile_id = ? ORDER BY sort_order').all(r.id).filter((x) => x.visible);

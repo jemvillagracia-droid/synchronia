@@ -14,7 +14,7 @@ export const SHORTCUTS: { level: string; title: string; note?: string; keys: [st
   ] },
   { level: '2', title: 'Go to', note: 'Press G, then a letter, or Alt with the number shown in the sidebar.', keys: [
     ['G  N', 'Central Nexus'], ['G  C', 'Academic Calendar'], ['G  T', 'System Timer'], ['G  M', 'Idea Moodboard'],
-    ['G  A', 'Academic Workspace'], ['G  R', 'Research Development'], ['G  P', 'Professional Portfolio'], ['G  K', 'Credentials Tracker'],
+    ['G  R', 'Research Development'], ['G  E', 'Extension and Engagement'], ['G  P', 'Professional Portfolio'], ['G  K', 'Credentials Tracker'],
     ['G  V', 'Curriculum Vitae Studio'], ['G  I', 'Reports and Analytics'], ['G  L', 'Knowledge and References'], ['G  S', 'Settings'], ['G  H', 'System Check'],
     ['Alt 0 … Alt 9', 'The sidebar entry with that number (00–09)'],
   ] },

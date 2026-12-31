@@ -2056,9 +2056,6 @@ html[data-motion='reduced'] .page, html[data-motion='reduced'] .skeleton { anima
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent); opacity: 0; animation: routeTint 560ms ease-out both; }
 @keyframes routeSweep { 0% { opacity: 1; transform: translateY(0); } 85% { opacity: .9; } 100% { opacity: 0; transform: translateY(calc(100vh - var(--topbar-h) - 40px)); } }
 @keyframes routeTint { 0% { opacity: 1; } 100% { opacity: 0; } }
-/* decoding titles */
-h1.decoding { color: transparent !important; text-shadow: none !important; }
-.decode-overlay { text-shadow: 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
 /* panels materialise in sequence: a quick wipe from the left edge */
 /* fill-mode backwards: no clip remains after the reveal, so menus inside panels are never cut off */
 /* (A staggered per-panel reveal was measured to halve the frame rate on machines without a GPU, so pages fade in as one.) */
@@ -3038,3 +3035,51 @@ a.rs-row:focus-visible { outline: 1px solid var(--orange); outline-offset: -1px;
 .lm-editor-foot { display: flex; gap: 12px; justify-content: space-between; padding: 5px 10px; font-size: 11.5px; color: var(--text-3);
   border-top: 1px solid var(--line); background: var(--bg-1); white-space: nowrap; overflow: hidden; }
 .lm-editor-foot > span:first-child { font-family: var(--font-cond); letter-spacing: 0.08em; text-transform: uppercase; color: color-mix(in srgb, var(--tone) 70%, var(--text)); }
+/* Credentials Tracker checklist as one table: KRA and criterion heading rows inside it. */
+.sc-table.sc-one { width: 100%; }
+.sc-table.sc-one thead th { position: sticky; top: 0; z-index: 2; background: var(--bg-2); }
+.sc-table.sc-one .sc-kra-row td { padding: 0; border-top: 10px solid var(--bg); }
+.sc-table.sc-one .sc-kra-row .panel-head { padding: 8px var(--s-3); }
+.sc-table.sc-one .sc-crit-row td { background: var(--bg-2); font-weight: 600; color: var(--text); padding: 10px 14px; }
+
+/* Page headers stay still: the title, breadcrumb and actions appear at once in the same place on every page; only the
+   content below them fades in. */
+.page { animation: none !important; }
+.page > :not(.page-head) { animation: pageEase 180ms cubic-bezier(.2, .8, .2, 1) both; }
+.page > .page-head { animation: none !important; transform: none !important; opacity: 1 !important; }
+
+/* Credentials Tracker · JC No. 3: one table, cycles */
+.jc-cycle { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px var(--s-4); margin-bottom: var(--s-3); border: 1px solid var(--line-2); border-left: 3px solid var(--accent); background: var(--bg-1); }
+.jc-cycle .code { font-family: var(--font-mono); font-size: 11px; letter-spacing: .16em; color: var(--accent-2); }
+.jc-cycle-name { display: inline-flex; align-items: center; gap: 4px; } .jc-cycle-name b { font-family: var(--font-cond); font-size: 18px; letter-spacing: .02em; }
+.jc-summary > .jc-ready { grid-column: 1 / 2; } .jc-summary > .jc-ready ~ .jc-docs { grid-column: 2 / -1; }
+.jc-ready .meter { display: block; height: 8px; background: var(--bg-3); overflow: hidden; }
+.jc-ready .meter i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--ok)); transition: width .35s ease; }
+.jc-ready .sc-progress-n { color: var(--text-2); font-size: 13px; } .jc-ready .sc-progress-n b { font-family: var(--font-cond); font-size: 26px; color: var(--accent-2); margin-right: 4px; }
+details.jc-actions { margin-bottom: var(--s-3); } details.jc-actions > summary { cursor: pointer; list-style: none; } details.jc-actions > summary::-webkit-details-marker { display: none; }
+details.jc-actions .list { margin: 0; padding: 0 var(--s-4) var(--s-3); }
+.jc-one .jc-recs { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; font-size: 12.5px; color: var(--text-2); border: 1px solid var(--line-2); white-space: nowrap; }
+.jc-one .jc-recs.has { color: var(--text); border-color: var(--accent); }
+.jc-one .jc-recs:hover { border-color: var(--accent); color: var(--text); } .jc-one .jc-recs:focus-visible { outline: 2px solid var(--orange); outline-offset: 1px; }
+.jc-one .jc-recs[aria-expanded='true'] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.jc-one tr.open > td { border-bottom-color: transparent; }
+.jc-one td.num { text-align: right; padding-top: 10px; font-family: var(--font-mono); font-size: 12.5px; }
+.jc-one .jc-detail > td { padding: 4px 12px 14px 52px; background: color-mix(in srgb, var(--accent) 4%, var(--bg-1)); }
+.jc-claims { display: flex; flex-direction: column; gap: 10px; }
+.jc-req-wrap .label { font-family: var(--font-cond); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+.jc-req-wrap .jc-req { margin: 4px 0 0; }
+.jc-reset { border: 1px solid var(--line-2); padding: 10px 14px; display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.jc-reset legend { padding: 0 6px; font-family: var(--font-cond); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.jc-reset .checkline { align-items: flex-start; } .jc-reset .checkline .s { display: block; font-size: 12.5px; color: var(--text-3); }
+.jc-cycle-dlg { width: min(620px, 94vw); }
+.jc-past .jc-cycles td.act { width: 1%; white-space: nowrap; }
+.jc-snap td.c { font-size: 16px; }
+@media (max-width: 760px) { .jc-summary > .jc-ready, .jc-summary > .jc-ready ~ .jc-docs { grid-column: 1 / -1; } }
+.sc-table.sc-one th { white-space: nowrap; }
+.jc-past { width: min(1280px, 95vw); max-width: none; }
+.jc-past .jc-snap { min-width: 980px; }
+/* Document boxes on light themes use the theme's own red and amber (readable on white); Ultima keeps them grey. */
+html:where([data-tone='light']) .jc-box.missing { border-color: var(--red); color: var(--red); }
+html:where([data-tone='light']) .jc-box.pending { background: #8a5a00; border-color: #8a5a00; color: #fff; }
+html[data-theme='ultima'] .jc-box.pending { background: #555; border-color: #555; color: #fff; }
+html[data-theme='ultima'] :is(.jc-dot, .jc-docbar, .jc-box) { filter: grayscale(1); }

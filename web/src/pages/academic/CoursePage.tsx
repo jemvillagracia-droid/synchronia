@@ -53,7 +53,7 @@ export function CoursePage() {
     <div className="page page-tabs">
       <div className="page-head">
         <div>
-          <div className="crumb"><span className="bar" /><span className="label"><Link to="/academic">Academic Workspace</Link> · Course</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Teaching records · Course</span></div>
           <h1 className="display">{c.code} · {c.title}</h1>
           <div className="sub">{[c.program, c.units != null && `${fmtNum(c.units)} units`, c.level].filter(Boolean).join(' · ') || 'Course'}</div>
         </div>

@@ -27,7 +27,7 @@ export function ResearchPage() {
     <div className="page page-tabs res-page">
       <div className="page-head">
         <div>
-          <div className="crumb"><span className="bar" /><span className="label">Research · Research Development</span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Research and Extension · Research Development</span></div>
           <h1 className="display">Research Development</h1>
           <div className="sub">Develop research, organise knowledge, advance manuscripts and keep every project's next step in view.</div>
         </div>

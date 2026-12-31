@@ -15,10 +15,10 @@ application for a single owner. It works offline; nothing leaves the computer un
 | | Academic Calendar | Your dates with Philippine and Australian holidays; imports a school calendar from Word, PDF, text or a photo |
 | | System Timer | Full-screen focus timer with warnings, a looping battle-march alarm and recharge breaks |
 | | Idea Moodboard | Boards of notes, links and pictures |
-| Teaching and Research | Academic Workspace | Courses, the Word-like syllabus editor (OBE format), classes, extension, faculty development, generated documents |
-| | Research Development | Projects by stage, milestones, literature review, instruments, ethics, manuscripts and publications |
+| Research and Extension | Research Development | Projects by stage, milestones, literature review, instruments and validation, ethics, manuscripts and publications |
+| | Extension and Engagement | Extension projects, participants and training hours, with a narrative report for each |
 | Professional Development | Professional Portfolio | Profile, timeline and every credential category, with evidence and verification; PDS Section VII by year |
-| | Credentials Tracker | DBM-CHED JC No. 01, s. 2026 (Annex A) requirements, claims, document checklist, planned goals |
+| | Credentials Tracker | DBM-CHED JC No. 3 (Enhanced IG JC No. 01, s. 2026, Annex A): one table of every requirement with ticks, documents, claimed records and points, saved in cycles |
 | | Curriculum Vitae Studio | CVs drawn from the portfolio, including a DBM-CHED reclassification CV in KRA order |
 | Intelligence | Reports and Analytics | Counts and reports traceable to the records they come from |
 | | Knowledge and References | Library of references, Google Drive linking, search everything |
@@ -69,14 +69,19 @@ points, and all 86 requirements with the documents each one needs.
 
 - **Claims.** Portfolio records are suggested under the requirement they match (*Claim all* takes them in one step);
   anything without a record, such as SET/SEF ratings, can be claimed with a note.
-- **Document checklist, as a grid.** Each criterion is a grid of its requirements; under each one, your records are
-  rows and the required documents are checkbox columns. Tick a box when the document is secured; right-click it (or
-  press P, M or N) for pending, missing or not applicable. The *Documents* tab lists every document still to do.
+- **One table.** Every requirement is a row, grouped by KRA and criterion. Tick it when you have it, and tick its
+  documents as you collect them. Mark it N/A when it does not apply, and add a note.
+- **Records under each requirement.** *Records* opens the portfolio records claimed under it, with the required
+  documents as checkbox columns. Tick a box when the document is secured; right-click it (or press P, M or N) for
+  pending, missing or not applicable. *Documents to secure next* lists what is still to do.
+- **Cycles.** *Save cycle and start the next* keeps a complete, read-only copy of the tracker, then resets only what
+  you choose: ticks, document statuses, claims, notes or N/A marks. Portfolio records are never deleted. *Past cycles*
+  opens and exports every saved cycle.
 - **Planned goals.** Degrees in progress, exams and books are kept apart from earned points and shown as what they will
   add when completed.
 - **Import and export.** An Excel credentials tracker imports as records, claims and document statuses. The tracker
-  exports to Excel (a summary sheet, one sheet per KRA with ✔ / ✘ / … / — per document, documents to secure, planned
-  goals) and to Word or PDF in the same grid layout.
+  exports to Excel, Word or PDF in one file: each requirement's tick, documents, records claimed, estimate and note,
+  with points per KRA. A saved cycle exports the same way.
 - Points are **estimates** from your own claims; the evaluation committees decide what is credited.
 
 CV Studio's **DBM-CHED reclassification CV** orders its sections by KRA, and its quality check confirms that every KRA
@@ -116,9 +121,9 @@ backup from another computer can be brought in with *Import a backup file* (it i
 
 Settings › Institution holds the vision, mission, goals, college and default signatories, and imports the official
 letterhead from your office's blank Word template (the header and footer banners are copied; the template itself is
-not bundled with the app). Syllabi export in the University outcomes-based format on 8.5 × 13 landscape. An existing
-Word syllabus, however loosely formatted, can be imported from Academic Workspace › *Import syllabus (.docx)*: the
-preview shows what was recognised before anything is saved.
+not bundled with the app). Syllabi export in the University outcomes-based format on 8.5 × 13 landscape. (The
+Academic Workspace, with its courses and syllabus editor, is hidden for now. Saved courses and syllabi are kept, still
+feed the CV, and open from search.)
 
 ### Calendar (Philippine and Australian)
 
@@ -272,6 +277,7 @@ All endpoints are under `/api`, require the launch access key, and require the h
 | `/academic/syllabi/:id`, `/academic/tos/:id`, `/academic/rubrics/:id` (+ `/export`) | Structured syllabus, TOS and rubric editors and Word exports |
 | `POST /academic/reports/teaching`, `POST /academic/extension/:id/report`, `GET /academic/reports` | Accomplishment and narrative reports |
 | `GET /portfolio/jc`, `POST/PUT/DELETE /portfolio/jc/claims…` | Credentials Tracker: requirements, claims, document statuses, planned goals |
+| `GET /portfolio/jc/cycles`, `POST /portfolio/jc/cycles`, `GET/DELETE /portfolio/jc/cycles/:id`, `PUT /portfolio/jc/cycles/current` | Credentials Tracker cycles: save a full copy, reset what is chosen, view and delete saved cycles |
 | `POST /portfolio/jc/export`, `POST /portfolio/jc/import/read`, `POST /portfolio/jc/import` | Tracker export (Excel, Word, PDF) and Excel tracker import |
 | `GET /portfolio/ld`, `POST /portfolio/ld/export` | PDS Section VII (L&D attended) by year |
 | `GET /recycle-bin`, `GET /audit`, `GET /export` | Recovery, audit trail, full JSON export |

@@ -351,7 +351,7 @@ export function PortfolioCategoryPage() {
   if (!cat) return <PortfolioShell title="Not found" crumb=""><div className="empty">Unknown portfolio section. <Link to="/portfolio">Back to overview</Link></div></PortfolioShell>;
   const idx = Math.min(tab, cat.resources.length - 1);
   return (
-    <PortfolioShell title={cat.label} crumb={cat.code} sub={cat.description}>
+    <PortfolioShell title={cat.label} crumb={cat.label} sub={cat.description}>
       <CategoryStats cat={cat} summary={summary} />
       {cat.resources.length > 1 && (
         <div className="tabs" role="tablist" style={{ marginBottom: 'var(--s-4)' }}>

@@ -199,7 +199,8 @@ test('nexus aggregates real records only', async () => {
 test('preferences: mode, layout customisation and reset', async () => {
   let p = (await call('PUT', '/preferences', { academic_mode: 'instructor' })).body;
   assert.equal(p.academic_mode, 'instructor');
-  assert.equal(p.dashboard_layout[1].id, 'teaching', 'role-aware default order');
+  assert.equal(p.dashboard_layout[1].id, 'deadlines', 'role-aware default order');
+  assert.ok(!p.dashboard_layout.some((w) => w.id === 'teaching'), 'teaching is no longer a dashboard area');
   const layout = p.dashboard_layout.map((w) => ({ ...w, visible: w.id !== 'recent_cvs' })).reverse();
   p = (await call('PUT', '/preferences', { dashboard_layout: layout })).body;
   assert.equal(p.layout_customised, true);

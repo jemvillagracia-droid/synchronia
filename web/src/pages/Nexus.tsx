@@ -11,7 +11,7 @@ import { useCalendar } from '../components/EvaCalendar';
 import { MagiPanel, SyncAlert, UnitMonitor, type DockItem, type DockKey } from '../components/UnitMonitor';
 
 const CODE: Record<string, string> = {
-  profile: 'PRF', development: 'DEV', deadlines: 'DLN', teaching: 'TCH', research: 'RSC', extension: 'EXT', pd: 'CPD',
+  profile: 'PRF', development: 'DEV', deadlines: 'DLN', research: 'RSC', extension: 'EXT', pd: 'CPD',
   recent_records: 'UPD', accomplishments: 'ACC', recent_cvs: 'CVS', captures: 'CAP', calendar: 'CAL', activity: 'SYN', sync: 'A00', magi: 'MAGI',
 };
 
@@ -173,26 +173,6 @@ export function NexusPage() {
       )
     ),
 
-    teaching: () => {
-      const t = data.teaching;
-      return (
-        <div className="stack">
-          <div className="stat-row">
-            <Stat v={t.courses} k="Courses" />
-            <Stat v={t.active_assignments} k="Active loads" />
-            <Stat v={t.syllabi} k="Syllabi" />
-          </div>
-          <div className="stat-row">
-            <Stat v={t.materials} k="Materials" />
-            <Stat v={t.assessments} k="Assessments" />
-            <Stat v={t.rubrics + t.tos} k="Rubrics + TOS" />
-          </div>
-          {t.syllabi > 0 && <div className="faint" style={{ fontSize: 12 }}>{t.syllabi_approved} of {t.syllabi} syllabi approved</div>}
-          {t.courses === 0 && <div className="faint" style={{ fontSize: 12 }}>No courses yet. <Link to="/academic">Open the Academic Workspace</Link> to register courses.</div>}
-        </div>
-      );
-    },
-
     research: () => {
       const r = data.research;
       return (
@@ -335,7 +315,6 @@ export function NexusPage() {
     { key: 'profile', code: 'PRF', label: 'Profile' },
     { key: 'activity', code: 'SYN', label: 'Activity', badge: c?.activity.this_week },
     { key: 'development', code: 'DEV', label: 'Portfolio' },
-    { key: 'teaching', code: 'TCH', label: 'Teaching' },
     { key: 'research', code: 'RSC', label: 'Research' },
     { key: 'extension', code: 'EXT', label: 'Extension' },
     { key: 'pd', code: 'CPD', label: 'Training' },
@@ -366,7 +345,7 @@ export function NexusPage() {
   );
 }
 
-const AREA_LINK: Record<string, string> = { research: '/research', professional: '/portfolio', teaching: '/academic', extension: '/academic', cpd: '/portfolio/development' };
+const AREA_LINK: Record<string, string> = { research: '/research', professional: '/portfolio', extension: '/extension', cpd: '/portfolio/development' };
 
 /** How each synchronization ratio is worked out, so the numbers can be trusted. */
 function SyncReport({ data }: { data: Nexus }) {
@@ -388,7 +367,7 @@ function SyncReport({ data }: { data: Nexus }) {
       </ul>
       <div className="faint" style={{ fontSize: 12 }}>
         Research: average stage of live projects (idea 10% … completed 100%). Professional: portfolio records with evidence and the
-        recommended details. Teaching: active courses with an approved syllabus. Extension: completed activities count fully and ongoing
+        recommended details. Extension: completed activities count fully and ongoing
         ones at 60%. Development: training hours this year against {s.cpd_target} hours.
       </div>
     </div>

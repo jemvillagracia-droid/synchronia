@@ -22,35 +22,17 @@ const event = (expr) => ({ kind: 'event', expr });
 const span = (start, end, current = null) => ({ kind: 'span', start, end, current });
 
 export const SECTIONS = [
-  { key: 'academic', code: 'A', label: 'Academic analytics' },
-  { key: 'research', code: 'B', label: 'Research analytics' },
-  { key: 'extension', code: 'C', label: 'Extension analytics' },
-  { key: 'portfolio', code: 'D', label: 'Professional portfolio analytics' },
+  // Teaching (the former Academic section) is left out now that the Academic Workspace is hidden; those records are kept.
+  { key: 'research', code: 'A', label: 'Research analytics' },
+  { key: 'extension', code: 'B', label: 'Extension analytics' },
+  { key: 'portfolio', code: 'C', label: 'Professional portfolio analytics' },
 ];
 
 const created = 'substr(t.created_at, 1, 10)';
 
 export const METRICS = [
-  // A. Academic
-  { key: 'courses', section: 'academic', label: 'Courses managed', resource: 'courses', titleSql: "t.code || ' — ' || t.title",
-    period: { kind: 'custom', sql: `EXISTS (SELECT 1 FROM teaching_assignments a WHERE a.course_id = t.id AND a.deleted_at IS NULL AND ${AY_OK('a.academic_year')} AND ${AY_START('a.academic_year')} <= :to AND ${AY_END('a.academic_year')} >= :from)` },
-    basis: 'Courses with a class offering in a school year (June–May) that overlaps the period' },
-  { key: 'classes', section: 'academic', label: 'Classes handled', resource: 'teaching_assignments', period: { kind: 'ay', col: 't.academic_year' }, titleSql: `(SELECT c.code FROM courses c WHERE c.id = t.course_id) || ' · ' || IFNULL(t.academic_year, '') || IFNULL(' · Sec ' || t.section, '')`,
-    sums: [['student_count', 'students']], breakdown: 'semester', basis: 'School year of the offering (June–May)' },
-  { key: 'syllabi', section: 'academic', label: 'Syllabi prepared', resource: 'syllabi', titleSql: `(SELECT c.code FROM courses c WHERE c.id = t.course_id) || ' · ' || IFNULL(t.version_label, 'Syllabus')`, period: { kind: 'ay', col: 't.academic_year', fallback: 'substr(t.updated_at, 1, 10)' },
-    breakdown: 'status', basis: 'School year of the syllabus, or the date it was last edited when none is set' },
-  { key: 'materials', section: 'academic', label: 'Instructional materials produced', resource: 'materials', period: event(`COALESCE(t.event_date, ${created})`),
-    breakdown: 'material_type', basis: 'Material date, or the date it was recorded' },
-  { key: 'class_activities', section: 'academic', label: 'Teaching activities', resource: 'class_activities', period: event('t.activity_date'),
-    breakdown: 'activity_type', basis: 'Date of the class session' },
-  { key: 'assessments', section: 'academic', label: 'Assessment tools created', resource: 'assessments', period: event(`COALESCE(t.scheduled_date, ${created})`),
-    breakdown: 'assessment_type', basis: 'Scheduled date, or the date it was recorded' },
-  { key: 'tos', section: 'academic', label: 'Tables of specifications', resource: 'tos', titleSql: "IFNULL(t.title, 'TOS')", period: event(created), basis: 'Date prepared in SYNCHRONIA' },
-  { key: 'rubrics', section: 'academic', label: 'Rubrics', resource: 'rubrics', period: event(created), basis: 'Date prepared in SYNCHRONIA' },
-  { key: 'dev_activities', section: 'academic', label: 'Faculty development activities', resource: 'trainings', period: event('t.start_date'),
-    sums: [['hours', 'hours'], ['cpd_units', 'CPD units']], breakdown: 'training_type', basis: 'Start date of the training' },
 
-  // B. Research
+  // A. Research
   { key: 'research_initiated', section: 'research', label: 'Research projects initiated', resource: 'research_projects', where: "IFNULL(t.status, '') <> 'idea'",
     period: event('t.start_date'), breakdown: 'status', basis: 'Start date of the project' },
   { key: 'research_ongoing', section: 'research', label: 'Ongoing research projects', resource: 'research_projects',
@@ -70,7 +52,7 @@ export const METRICS = [
     where: "(t.title LIKE '%research%' OR t.organizer LIKE '%research%' OR t.title LIKE '%thesis%' OR t.title LIKE '%statistic%')",
     period: event('t.start_date'), sums: [['hours', 'hours']], basis: 'Trainings whose title or organizer mentions research, thesis or statistics; start date' },
 
-  // C. Extension
+  // B. Extension
   { key: 'extension_projects', section: 'extension', label: 'Extension projects', resource: 'extension_projects',
     where: "IFNULL(t.project_type, 'extension_project') IN ('extension_project', 'other')", period: span('t.start_date', 't.end_date'),
     sums: [['participants_count', 'participants']], breakdown: 'status', basis: 'Project active during the period' },
@@ -87,7 +69,7 @@ export const METRICS = [
   { key: 'extension_completed', section: 'extension', label: 'Program accomplishments (completed)', resource: 'extension_projects', where: "t.status = 'completed'",
     period: event('COALESCE(t.end_date, t.start_date)'), sums: [['participants_count', 'participants']], basis: 'End date (or start date) of completed projects' },
 
-  // D. Professional portfolio
+  // C. Professional portfolio
   { key: 'qualifications', section: 'portfolio', label: 'Qualifications', resource: 'education', period: event('COALESCE(t.graduation_date, t.end_date)'),
     breakdown: 'status', basis: 'Graduation (or end) date' },
   { key: 'licenses', section: 'portfolio', label: 'Licenses', resource: 'licenses', period: event('t.registration_date'),
@@ -128,7 +110,8 @@ export function parseFilters(q = {}) {
   if (from && !ISO.test(from)) errors.from = 'Use YYYY-MM-DD';
   if (to && !ISO.test(to)) errors.to = 'Use YYYY-MM-DD';
   if (from && to && to < from) errors.to = 'Must be on or after the start of the period';
-  const sections = q.sections ? String(q.sections).split(',').filter(Boolean) : SECTIONS.map((s) => s.key);
+  // 'academic' (the former teaching section) is still accepted from older links and simply ignored.
+  const sections = q.sections ? String(q.sections).split(',').filter((s) => s && s !== 'academic') : SECTIONS.map((s) => s.key);
   const bad = sections.filter((s) => !SECTIONS.some((x) => x.key === s));
   if (bad.length) errors.sections = `Unknown section: ${bad.join(', ')}`;
   const support = q.support ? String(q.support) : 'all';

@@ -66,7 +66,7 @@ export function SearchPalette({ onClose }: { onClose: () => void }) {
       <div className="palette">
         <div className="palette-input">
           <Icon name="search" />
-          <input data-autofocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search every record — courses, publications, trainings, tasks…"
+          <input data-autofocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search every record — publications, extension projects, trainings, tasks…"
             aria-label="Search" role="combobox" aria-expanded="true" aria-controls="palette-list"
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, items.length - 1)); }

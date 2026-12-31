@@ -78,7 +78,7 @@ function Teaching({ o }: { o: Overview }) {
   );
 }
 
-function Extension({ o }: { o: Overview }) {
+export function Extension({ o }: { o: Overview }) {
   const { openNew, openRecord, toast } = useApp();
   return (
     <div className="stack" style={{ gap: 'var(--s-4)' }}>

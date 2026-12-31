@@ -29,51 +29,48 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   // Sidebar: main compartments only
   const nav = await w.locator('.nav .nav-item').allInnerTexts();
   const names = nav.map((t) => t.replace(/^\d+\s*/, '').replace(/\s+/g, ' ').trim().toUpperCase());
-  ok('The sidebar lists only main compartments', !names.some((n) => /LITERATURE|FACULTY DEVELOPMENT|EXTENSION AND|PROFESSIONAL TIMELINE|BACKUP|QUICK CAPTURE|CORRESPONDENCE|MEETINGS|SECRETARIAT|ADMINISTRATIVE/.test(n)) && names.includes('ACADEMIC WORKSPACE'), names.join(' · '));
+  ok('The sidebar lists only main compartments', !names.some((n) => /LITERATURE|FACULTY DEVELOPMENT|PROFESSIONAL TIMELINE|BACKUP|QUICK CAPTURE|CORRESPONDENCE|MEETINGS|SECRETARIAT|ADMINISTRATIVE/.test(n)) && !names.includes('ACADEMIC WORKSPACE') && names.includes('EXTENSION AND ENGAGEMENT'), names.join(' · '));
   ok('No academic-mode switcher in the top bar', await w.locator('.mode-chip').count() === 0);
   await w.goto(w.url().replace(/\/[^/]*$/, '/admin')); await w.waitForTimeout(600);
   ok('Administrative Operations no longer exists', /not found/i.test(await w.locator('main').innerText()));
 
   // Credentials checklist: import, claim, document status, export
-  await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.sc-table');
-  ok('The simple Checklist opens first, with every requirement', await w.locator('.sc-table tbody tr').count() === 86);
-  await w.locator('.sc-table tbody tr').nth(1).locator('.sc-na').click(); await w.waitForTimeout(700);
-  ok('N/A greys a requirement out and leaves it out of the count', await w.locator('.sc-table tr.na').count() === 1 && /of 85 applicable requirements \(1 not applicable\)/.test(await w.locator('.sc-progress').innerText()));
-  await w.locator('.seg button', { hasText: /^N\/A$/ }).click(); await w.waitForTimeout(300);
-  ok('The N/A filter lists it', await w.locator('.sc-table tbody tr').count() === 1);
-  await w.locator('.sc-table tr.na .sc-na').click(); await w.waitForTimeout(700);
-  await w.locator('.seg button', { hasText: /^All$/ }).click(); await w.waitForTimeout(300);
-  ok('Applies brings it back', await w.locator('.sc-table tr.na').count() === 0 && /of 86 applicable/.test(await w.locator('.sc-progress').innerText()));
-  await w.getByRole('tab', { name: 'Tracker overview' }).click(); await w.waitForSelector('.jc-summary');
+  await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.jc-one');
+  const total = (await api('GET', '/portfolio/jc/simple')).body.counts.total;
+  const reqRows = () => w.locator('.jc-one tr[id^="req-"]');
+  const req = (code) => w.locator(`.jc-one tr[id="req-${code}"]`);
+  ok('One full tracker: every requirement in one table, no tabs', await reqRows().count() === total && total > 80 && await w.locator('main [role="tablist"]').count() === 0, `${await reqRows().count()} of ${total}`);
   ok('Credentials Tracker is its own compartment under Professional Development, with the four KRAs', /\/credentials(\?|$)/.test(w.url()) && await w.locator('.jc-kra-tile').count() === 4);
   ok('It is not repeated inside the Portfolio', !(await w.evaluate(async () => (await (await fetch('/')).text()).includes('portfolio/credentials'))));
+  ok('The source is stated once, not repeated', (await w.locator('main').innerText()).split('Source: DBM-CHED').length === 2);
+  ok('The page is named for JC No. 3', /JC No\. 3/i.test(await w.locator('main .crumb').innerText()));
+  await reqRows().nth(1).locator('.sc-na').click(); await w.waitForTimeout(700);
+  ok('N/A greys a requirement out and leaves it out of the count', await w.locator('.jc-one tr.na').count() === 1 && new RegExp(`of ${total - 1} applicable · 1 N/A`).test(await w.locator('.jc-ready').innerText()), await w.locator('.jc-ready').innerText());
+  await w.locator('.seg button', { hasText: /^N\/A$/ }).click(); await w.waitForTimeout(300);
+  ok('The N/A filter lists it', await reqRows().count() === 1);
+  await w.locator('.jc-one tr.na .sc-na').click(); await w.waitForTimeout(700);
+  await w.locator('.seg button', { hasText: /^All$/ }).click(); await w.waitForTimeout(300);
+  ok('Applies brings it back', await w.locator('.jc-one tr.na').count() === 0 && new RegExp(`of ${total} applicable`).test(await w.locator('.jc-ready').innerText()));
   await w.locator('input[type=file][accept=".xlsx"]').setInputFiles(xlsx);
   await w.waitForSelector('.jc-import', { timeout: 30000 });
   ok('The tracker is read and its rows listed for review', (await w.locator('.jc-imp-list li').count()) === 3);
   await w.screenshot({ path: S + '/shots/1-import.png' });
-  await w.getByRole('button', { name: 'Import 3' }).click(); await w.waitForTimeout(1200);
+  await w.getByRole('button', { name: 'Import 3' }).click(); await w.waitForTimeout(1500);
   const c = (await api('GET', '/portfolio/jc')).body;
   const indOf = (code) => c.kras.flatMap((k) => k.criteria.flatMap((x) => x.indicators)).find((i) => i.code === code);
   const talk = indOf('III.B.1.5.1').claims[0];
   ok('Imported records are claimed with their document statuses', talk && talk.docs.map((d) => d.status).slice(0, 4).join(',') === 'secured,missing,secured,pending');
   ok('An aspirational degree becomes a planned goal with projected points', indOf('IV.B.1.4').claims[0]?.status === 'planned' && c.projected >= 40, `projected ${c.projected}`);
   ok('Estimated points and the document summary appear', /\d/.test(await w.locator('.jc-total b').innerText()) && c.counts.docs_missing >= 1);
-  await w.getByRole('tab', { name: /^Documents/ }).click(); await w.waitForSelector('.jc-doctable');
-  const missing = w.locator('.jc-doctable li', { hasText: 'Program showing the assigned topic' });
-  await missing.getByRole('checkbox').click(); await w.waitForTimeout(800);
-  const c2 = (await api('GET', '/portfolio/jc')).body;
-  ok('The Documents tab ticks a missing document as Secured in one click', c2.kras[2].criteria[1].indicators.find((i) => i.code === 'III.B.1.5.1').claims[0].docs[1].status === 'secured');
-  ok('…and it leaves the to-do list', await w.locator('.jc-doctable li', { hasText: 'Program showing the assigned topic' }).count() === 0);
-  await w.screenshot({ path: S + '/shots/2-documents.png' });
-  await w.getByRole('tab', { name: /^Planned goals/ }).click(); await w.waitForTimeout(300);
-  ok('Planned goals lists the doctorate with the points it will add', /Doctor of Philosophy[\s\S]*\+40 pts/i.test(await w.locator('main').innerText()));
-  await w.getByRole('tab', { name: 'Records by KRA' }).click(); await w.waitForTimeout(300);
-  ok('Requirements show only what applies by default', await w.locator('.jc-ind').count() < 20, `${await w.locator('.jc-ind').count()} shown`);
-  await w.locator('#kra-III .jc-head').click(); await w.waitForTimeout(300);
-  const grid = w.locator('#kra-III table.jc-matrix').first();
+  ok('The row shows its records and estimate', /1 record/.test(await req('III.B.1.5.1').locator('.jc-recs').innerText()) && /\d/.test(await req('III.B.1.5.1').locator('td.num').innerText()));
+  await req('III.B.1.5.1').locator('.jc-recs').click(); await w.waitForTimeout(300);
+  const grid = w.locator('.jc-one .jc-detail table.jc-matrix').first();
   const cols = await grid.locator('thead th.doc').allInnerTexts();
-  ok('Each claimed requirement shows a records × documents checkbox grid', cols.length === 4 && /invitation/i.test(cols[0]), cols.join(' | '));
-  const box = grid.locator('tbody tr').first().locator('td.doc').nth(3).getByRole('checkbox');
+  ok('Records opens a records × documents grid under the requirement', cols.length === 4 && /invitation/i.test(cols[0]), cols.join(' | '));
+  await grid.locator('tbody tr').first().locator('td.doc').nth(1).getByRole('checkbox').click(); await w.waitForTimeout(800);
+  const c2 = (await api('GET', '/portfolio/jc')).body;
+  ok('A missing document is ticked Secured in one click', c2.kras[2].criteria[1].indicators.find((i) => i.code === 'III.B.1.5.1').claims[0].docs[1].status === 'secured');
+  const box = w.locator('.jc-one .jc-detail table.jc-matrix').first().locator('tbody tr').first().locator('td.doc').nth(3).getByRole('checkbox');
   await box.click({ button: 'right' }); await w.getByRole('menuitemradio', { name: 'Not applicable' }).click(); await w.waitForTimeout(700);
   const c3 = (await api('GET', '/portfolio/jc')).body;
   ok('Right-click marks a document Not applicable', c3.kras[2].criteria[1].indicators.find((i) => i.code === 'III.B.1.5.1').claims[0].docs[3].status === 'na');
@@ -81,6 +78,12 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const c4 = (await api('GET', '/portfolio/jc')).body;
   ok('The P key marks it Pending', c4.kras[2].criteria[1].indicators.find((i) => i.code === 'III.B.1.5.1').claims[0].docs[3].status === 'pending');
   await w.screenshot({ path: S + '/shots/3-requirements.png' });
+  await w.locator('.seg button', { hasText: /^Planned goals$/ }).click(); await w.waitForTimeout(300);
+  ok('The Planned goals filter shows the doctorate', await reqRows().count() === 1 && await req('IV.B.1.4').count() === 1);
+  await req('IV.B.1.4').locator('.jc-recs').click(); await w.waitForTimeout(300);
+  ok('…with the points it will add', /Doctor of Philosophy[\s\S]*\+40/i.test(await w.locator('.jc-one .jc-detail').last().innerText()));
+  await w.locator('.seg button', { hasText: /^All$/ }).click(); await w.waitForTimeout(300);
+  ok('Documents to secure next is part of the same page', await w.locator('details.jc-actions').count() === 1);
   await w.getByRole('button', { name: 'Word', exact: true }).click();
   await w.waitForFunction(() => /Exported/.test(document.body.innerText), null, { timeout: 30000 }).catch(() => {});
   // The download finishes writing just after the message appears: wait for the file itself (busy machines are slower).
@@ -91,6 +94,41 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   let files2 = [];
   for (let t = 0; t < 40 && !files2.some((f) => /Credentials_Tracker.*\.xlsx$/.test(f)); t++) { await w.waitForTimeout(500); files2 = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : []; }
   ok('…and to Excel', files2.some((f) => /Credentials_Tracker.*\.xlsx$/.test(f)), files2.join(', '));
+
+
+  // Cycles: tick, save the cycle with the chosen resets, open and export the past cycle, then reset the claims too.
+  await w.evaluate(() => window.scrollTo(0, 0));
+  await req('IV.A.1').locator('input.sc-main').check(); await w.waitForTimeout(700);
+  ok('A requirement is ticked before saving', await req('IV.A.1').evaluate((e) => e.classList.contains('done')));
+  const cy0 = (await api('GET', '/portfolio/jc/cycles')).body;
+  await w.getByRole('button', { name: /Save cycle and start the next/ }).click(); await w.waitForSelector('.jc-cycle-dlg');
+  const dlg = w.locator('.jc-cycle-dlg');
+  ok('The save dialog names this cycle and suggests the next', (await dlg.getByLabel('Save this cycle as').inputValue()) === cy0.current.label && /\d{4}/.test(await dlg.getByLabel('Name of the next cycle').inputValue()));
+  ok('Untick and clear document statuses are chosen by default; removing claims, notes and N/A are not', await dlg.getByLabel(/Untick every requirement/).isChecked() && await dlg.getByLabel(/Clear the document statuses/).isChecked() && !(await dlg.getByLabel(/Remove the claimed records/).isChecked()) && !(await dlg.getByLabel(/Clear the notes/).isChecked()));
+  await dlg.getByLabel('Save this cycle as').fill('Cycle 2025–2026'); await dlg.getByLabel('Name of the next cycle').fill('Cycle 2026–2027');
+  await w.screenshot({ path: S + '/shots/4-save-cycle.png' });
+  await dlg.getByRole('button', { name: 'Save cycle and start the next' }).click(); await w.waitForTimeout(1500);
+  const cy1 = (await api('GET', '/portfolio/jc/cycles')).body; const j1 = (await api('GET', '/portfolio/jc')).body;
+  ok('The cycle is saved and the next one starts', cy1.saved.length === 1 && cy1.saved[0].label === 'Cycle 2025–2026' && cy1.current.label === 'Cycle 2026–2027' && /Cycle 2026–2027/.test(await w.locator('.jc-cycle').innerText()));
+  ok('Ticks are reset, claims are kept with their documents unchecked', await w.locator('.jc-one tr.done').count() === 0 && j1.counts.claims >= 2 && j1.counts.docs_secured === 0);
+  await w.getByRole('button', { name: /Past cycles \(1\)/ }).click(); await w.waitForSelector('.jc-past');
+  ok('Past cycles lists it with its figures', /Cycle 2025–2026[\s\S]*\d+ \/ \d+/.test(await w.locator('.jc-past').innerText()));
+  await w.locator('.jc-past').getByRole('button', { name: 'Open' }).click(); await w.waitForSelector('.jc-snap');
+  const snap = await w.locator('.jc-snap').innerText();
+  ok('The saved cycle opens as it stood, read-only', /☑/.test(snap) && /Doctor of Philosophy/.test(snap) && await w.locator('.jc-snap input').count() === 0);
+  await w.screenshot({ path: S + '/shots/5-past-cycle.png' });
+  await w.locator('.jc-past').getByRole('button', { name: 'Excel' }).click();
+  let files3 = [];
+  for (let t = 0; t < 40 && !files3.some((f) => /Credentials_Tracker_JC3_Cycle_2025.*\.xlsx$/.test(f)); t++) { await w.waitForTimeout(500); files3 = fs.existsSync(S + '/downloads') ? fs.readdirSync(S + '/downloads') : []; }
+  ok('A saved cycle exports to Excel', files3.some((f) => /Credentials_Tracker_JC3_Cycle_2025.*\.xlsx$/.test(f)), files3.join(', '));
+  await w.keyboard.press('Escape'); await w.waitForTimeout(300);
+  await w.getByRole('button', { name: /Save cycle and start the next/ }).click(); await w.waitForSelector('.jc-cycle-dlg');
+  await w.locator('.jc-cycle-dlg').getByLabel(/Remove the claimed records/).check();
+  await w.locator('.jc-cycle-dlg').getByRole('button', { name: 'Save cycle and start the next' }).click(); await w.waitForTimeout(1500);
+  const j2 = (await api('GET', '/portfolio/jc')).body; const cy2 = (await api('GET', '/portfolio/jc/cycles')).body;
+  ok('Removing claims starts the next cycle clean; the records are suggested again', cy2.saved.length === 2 && j2.counts.claims === 0 && j2.counts.suggestions >= 1 && cy2.current.label === 'Cycle 2027–2028', `${j2.counts.claims} claims, ${j2.counts.suggestions} suggestions, ${cy2.current.label}`);
+  ok('The portfolio records themselves are kept', (await api('GET', '/records/trainings')).body.items?.length >= 1 || (await api('GET', '/records/trainings')).body.length >= 1);
+  ok('Earlier cycles keep their claims', (await api('GET', `/portfolio/jc/cycles/${cy1.saved[0].id}`)).body.summary.claims >= 2);
 
   // CV: the reclassification type is the default for a new CV
   const cv = await api('POST', '/cv', { name: 'Reclassification CV', cv_type: 'reclassification' });

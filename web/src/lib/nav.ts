@@ -23,11 +23,11 @@ export const NAV: NavGroup[] = [
     { id: 'timer', label: 'System Timer', to: '/timer', icon: 'clock' },
     { id: 'moodboard', label: 'Idea Moodboard', to: '/moodboard', icon: 'panel' },
   ] },
-  { label: 'Teaching', items: [
-    { id: 'academic', label: 'Academic Workspace', to: '/academic', icon: 'academic' },
-  ] },
-  { label: 'Research', items: [
+  // The Academic Workspace is hidden (its records are kept and still feed the CV, tracker and reports); its Extension
+  // section has its own page here, next to Research.
+  { label: 'Research and Extension', items: [
     { id: 'research', label: 'Research Development', to: '/research', icon: 'research', subs: RESEARCH_TABS },
+    { id: 'extension', label: 'Extension and Engagement', to: '/extension', icon: 'people' },
   ] },
   { label: 'Professional Development', items: [
     { id: 'portfolio', label: 'Professional Portfolio', to: '/portfolio', icon: 'portfolio' },

@@ -32,7 +32,7 @@ const launch = () => _electron.launch({ executablePath: require('electron'), arg
   }).then((r) => { if (r.png) fs.writeFileSync(`${S}/shots/coloured-${Date.now()}.png`, Buffer.from(r.png, 'base64')); return r.n; });
   const worst = async (ms, every = 300) => { let m = 0; const t0 = Date.now(); while (Date.now() - t0 < ms) { m = Math.max(m, await colourPixels()); await w.waitForTimeout(every); } return m; };
   const g = (n) => n === 0;
-  for (const u of ['/', '/research?tab=literature', '/research', '/calendar', '/credentials', '/portfolio', '/cv', '/intelligence', '/knowledge', '/academic', '/moodboard', '/system-check']) {
+  for (const u of ['/', '/research?tab=literature', '/research', '/calendar', '/credentials', '/portfolio', '/cv', '/intelligence', '/knowledge', '/extension', '/moodboard', '/system-check']) {
     await go(u); const n = await worst(2200, 200); ok(`${u}: black and white, also while the page opens`, g(n), `${n} coloured pixels`);
   }
   await go('/'); ok('Central Nexus animations stay black and white', g(await worst(5000)));

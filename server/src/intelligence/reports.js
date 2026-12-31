@@ -14,14 +14,14 @@ const ALL = (section) => METRICS.filter((m) => m.section === section).map((m) =>
 export const REPORT_TYPES = {
   annual_academic: {
     label: 'Annual Academic Accomplishment Report', short: 'Annual academic accomplishment',
-    description: 'Teaching, research, extension and development for a school or calendar year.',
-    metrics: [...ALL('academic'), 'research_initiated', 'research_ongoing', 'research_completed', 'publications', 'presentations',
+    description: 'Research, extension and professional development for a school or calendar year.',
+    metrics: ['trainings', 'research_initiated', 'research_ongoing', 'research_completed', 'publications', 'presentations',
       'extension_projects', 'community_activities', 'trainings_conducted', 'extension_completed', 'awards'],
   },
   faculty_development: {
     label: 'Faculty Development Report', short: 'Faculty development',
     description: 'Trainings, research training, development goals, qualifications, licences and recognition.',
-    metrics: ['dev_activities', 'research_training', 'resource_speaker', 'development_goals', 'qualifications', 'licenses', 'awards'],
+    metrics: ['trainings', 'research_training', 'resource_speaker', 'development_goals', 'qualifications', 'licenses', 'awards'],
   },
   research_productivity: {
     label: 'Research Productivity Report', short: 'Research productivity',

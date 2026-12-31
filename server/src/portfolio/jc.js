@@ -643,53 +643,152 @@ export function setSimple(db, userId, code, body = {}) {
   return { code: ind.code, done, na, docs: ind.evidence.map((_, n) => !!docs[n]), note };
 }
 
-/** The simple checklist as Excel, Word or PDF: every requirement with ☑/☐ and its documents. */
-export async function exportSimple(db, userId, { format = 'xlsx' } = {}, { pdfRenderer } = {}) {
+/**
+ * The full Credentials Tracker as Excel, Word or PDF: every requirement with ☑/☐, its documents, the records claimed
+ * under it and the estimated points. With cycle_id, the copy saved when that cycle closed is exported instead.
+ */
+export async function exportSimple(db, userId, { format = 'xlsx', cycle_id: cycleId = null } = {}, { pdfRenderer } = {}) {
   if (!['docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(422, 'Choose Word, PDF or Excel');
-  const c = simpleChecklist(db, userId);
+  const saved = cycleId != null ? getCycle(db, userId, cycleId) : null;
+  const c = saved ? saved.simple : simpleChecklist(db, userId);
+  const full = saved ? saved.full : checklist(db, userId);
+  const cycleName = saved ? saved.label : currentCycle(db, userId).label;
   const prof = db.prepare('SELECT full_name FROM professional_profiles WHERE user_id = ?').get(userId) || {};
-  const today = new Date().toISOString().slice(0, 10);
+  const asOf = saved ? String(saved.closed_at).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const byCode = new Map(full.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.indicators.map((i) => [i.code, i]))));
+  const kraEst = new Map(full.kras.map((k) => [k.code, k.estimated]));
   const pt = (i) => (i.points == null ? 'see guidelines' : `${i.points}${i.unit === 'each' ? '' : i.unit === 'rating' ? ' × rating' : ` / ${i.unit}`}`);
+  const recs = (i) => (byCode.get(i.code)?.claims || []).map((cl) => `${cl.title}${cl.status === 'planned' ? ' (planned)' : ''}`).join('; ');
+  const est = (i) => { const v = byCode.get(i.code)?.estimated || 0; return v ? numTxt(v) : ''; };
+  const docsTxt = (i) => (i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '));
+  const line = `${cycleName} · ${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents · estimated ${numTxt(full.total)} of 400 points${full.projected ? ` (+${numTxt(full.projected)} planned)` : ''}`;
+  const title = saved ? `Credentials Tracker — ${saved.label}` : 'Credentials Tracker';
+  const stem = `Credentials_Tracker_JC3${saved ? `_${saved.label.replace(/[^\w-]+/g, '_')}` : ''}`;
   if (format === 'xlsx') {
     const ExcelJS = (await import('exceljs')).default; const { saveReport } = await import('../academic/docs.js');
-    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Checklist');
+    const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Tracker');
     ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-    ws.columns = [{ width: 6 }, { width: 12 }, { width: 70 }, { width: 14 }, { width: 70 }, { width: 36 }];
-    ws.mergeCells('A1:F1'); Object.assign(ws.getCell('A1'), { value: 'CREDENTIALS CHECKLIST — FACULTY POSITION RECLASSIFICATION', font: { bold: true, size: 14, color: { argb: 'FFFFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B1F73' } } });
-    ws.mergeCells('A2:F2'); Object.assign(ws.getCell('A2'), { value: `DBM-CHED JC No. 01, s. 2026, Annex A · ${prof.full_name || ''} · ${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents · as of ${today}`, font: { italic: true, size: 9 } });
+    ws.columns = [{ width: 6 }, { width: 12 }, { width: 62 }, { width: 14 }, { width: 60 }, { width: 44 }, { width: 11 }, { width: 32 }];
+    ws.mergeCells('A1:H1'); Object.assign(ws.getCell('A1'), { value: 'CREDENTIALS TRACKER — FACULTY POSITION RECLASSIFICATION (JC No. 3)', font: { bold: true, size: 14, color: { argb: 'FFFFFFFF' } }, fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B1F73' } } });
+    ws.mergeCells('A2:H2'); Object.assign(ws.getCell('A2'), { value: `DBM-CHED JC No. 01, s. 2026, Annex A · ${prof.full_name || ''} · ${line} · as of ${asOf}`, font: { italic: true, size: 9 } });
     const thin = { style: 'thin', color: { argb: 'FFB9B9C6' } }; const box = { top: thin, left: thin, bottom: thin, right: thin };
-    const h = ws.addRow(['✓', 'Code', 'Requirement', 'Points', 'Documents (☑ have · ☐ still needed)', 'Note']);
+    const h = ws.addRow(['✓', 'Code', 'Requirement', 'Points', 'Documents (☑ have · ☐ still needed)', 'Records claimed', 'Estimate', 'Note']);
     h.eachCell((x) => { x.font = { bold: true, size: 10 }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEDE7F8' } }; x.border = box; });
     for (const k of c.kras) {
-      const kr = ws.addRow(['', `KRA ${k.code}`, k.title.toUpperCase()]); ws.mergeCells(kr.number, 3, kr.number, 6);
+      const kr = ws.addRow(['', `KRA ${k.code}`, k.title.toUpperCase(), '', '', '', `${numTxt(kraEst.get(k.code) || 0)} / ${k.max}`]); ws.mergeCells(kr.number, 3, kr.number, 6);
       kr.eachCell({ includeEmpty: true }, (x) => { x.font = { bold: true, color: { argb: 'FFFFFFFF' } }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6D3FD1' } }; });
       for (const cr of k.criteria) {
         const crr = ws.addRow(['', '', `Criterion ${cr.code.split('.').pop()} — ${cr.title} (maximum ${cr.max}${cr.bonus ? ', bonus' : ''})`]); crr.getCell(3).font = { bold: true, size: 10 };
         for (const i of cr.items) {
-          const r = ws.addRow([i.na ? '—' : i.done ? '☑' : '☐', i.code, i.title, pt(i), i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '), i.note]);
-          r.eachCell({ includeEmpty: true }, (x, n) => { x.border = box; x.alignment = { wrapText: true, vertical: 'top', horizontal: n === 1 || n === 4 ? 'center' : 'left' }; x.font = { size: n === 1 ? 13 : 10, color: n === 1 && i.done ? { argb: 'FF1B7A3D' } : undefined }; });
+          const r = ws.addRow([i.na ? '—' : i.done ? '☑' : '☐', i.code, i.title, pt(i), docsTxt(i), recs(i), est(i), i.note]);
+          r.eachCell({ includeEmpty: true }, (x, n) => { x.border = box; x.alignment = { wrapText: true, vertical: 'top', horizontal: n === 1 || n === 4 || n === 7 ? 'center' : 'left' }; x.font = { size: n === 1 ? 13 : 10, color: n === 1 && i.done ? { argb: 'FF1B7A3D' } : undefined }; });
           if (i.done) r.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9F2E2' } };
           if (i.na) r.eachCell({ includeEmpty: true }, (x) => { x.font = { ...x.font, color: { argb: 'FF8A8A99' }, italic: true }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F1F4' } }; });
-          r.height = Math.max(18, Math.ceil(Math.max(i.title.length / 66, r.getCell(5).value.length / 66)) * 14);
+          r.height = Math.max(18, Math.ceil(Math.max(i.title.length / 60, docsTxt(i).length / 58, recs(i).length / 42)) * 14);
         }
       }
     }
     ws.views = [{ state: 'frozen', ySplit: 3 }];
     const buffer = Buffer.from(await wb.xlsx.writeBuffer());
-    return saveReport(db, userId, { type: 'jc_simple', title: 'Credentials Checklist', buffer, format: 'xlsx', fileStem: 'Credentials_Checklist_DBM-CHED', expect: [] });
+    return saveReport(db, userId, { type: 'jc_simple', title, buffer, format: 'xlsx', fileStem: stem, expect: [] });
   }
   const { heading, para, tableOf } = await import('../richdoc.js'); const { render } = await import('../research/exports.js');
-  const content = [heading('Credentials Checklist — Faculty Position Reclassification', 1, 'center'),
-    { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: `DBM-CHED JC No. 01, s. 2026 (Enhanced IG of JC No. 3, s. 2022), Annex A · ${prof.full_name || ''} · as of ${today}`, marks: [{ type: 'italic' }] }] },
-    para(`${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents in hand. ☑ have · ☐ still needed · — not applicable.`)];
+  const content = [heading('Credentials Tracker — Faculty Position Reclassification', 1, 'center'),
+    { type: 'paragraph', attrs: { textAlign: 'center' }, content: [{ type: 'text', text: `DBM-CHED JC No. 01, s. 2026 (Enhanced IG of JC No. 3, s. 2022), Annex A · ${prof.full_name || ''} · as of ${asOf}`, marks: [{ type: 'italic' }] }] },
+    para(`${line}. ☑ have · ☐ still needed · — not applicable.`)];
   for (const k of c.kras) {
-    content.push(heading(`KRA ${k.code} — ${k.title}`, 2));
+    content.push(heading(`KRA ${k.code} — ${k.title} (estimated ${numTxt(kraEst.get(k.code) || 0)} of ${k.max})`, 2));
     for (const cr of k.criteria) {
       content.push(heading(`Criterion ${cr.code.split('.').pop()} — ${cr.title} (maximum ${cr.max}${cr.bonus ? ', bonus' : ''})`, 3));
-      content.push(tableOf([[{ text: '✓', width: 5, align: 'center' }, { text: 'Requirement', width: 40 }, { text: 'Points', width: 11, align: 'center' }, { text: 'Documents', width: 44 }],
-        ...cr.items.map((i) => [{ text: i.na ? '—' : i.done ? '☑' : '☐', align: 'center', bold: i.done }, { text: `${i.code.replace(/^[IV]+\./, '')}  ${i.title}${i.note ? ` — ${i.note}` : ''}` }, { text: pt(i), align: 'center' }, { text: i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   ') }])]));
+      content.push(tableOf([[{ text: '✓', width: 5, align: 'center' }, { text: 'Requirement', width: 33 }, { text: 'Points', width: 10, align: 'center' }, { text: 'Documents', width: 28 }, { text: 'Records claimed', width: 17 }, { text: 'Est.', width: 7, align: 'center' }],
+        ...cr.items.map((i) => [{ text: i.na ? '—' : i.done ? '☑' : '☐', align: 'center', bold: i.done }, { text: `${i.code.replace(/^[IV]+\./, '')}  ${i.title}${i.note ? ` — ${i.note}` : ''}` }, { text: pt(i), align: 'center' }, { text: docsTxt(i) }, { text: recs(i) }, { text: est(i), align: 'center' }])]));
     }
   }
-  content.push(para(`Source: ${SOURCE}.`));
-  return render(db, userId, { doc: { type: 'doc', content }, title: 'Credentials Checklist', format, landscape: true, type: 'jc_simple', fileStem: 'Credentials_Checklist_DBM-CHED', pdfRenderer });
+  content.push(para(`Estimates come from the records claimed here; the evaluation committees decide what is credited. Source: ${SOURCE}.`));
+  return render(db, userId, { doc: { type: 'doc', content }, title, format, landscape: true, type: 'jc_simple', fileStem: stem, pdfRenderer });
+}
+
+// ── Cycles: save the whole tracker as it stands, then reset what the next cycle needs fresh ──
+const RESET_KEYS = ['ticks', 'notes', 'na', 'claim_docs', 'claims'];
+const cleanLabel = (v, what) => {
+  const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!s) throw new HttpError(422, `Give the ${what} a name`);
+  return s;
+};
+function currentCycle(db, userId) {
+  const r = db.prepare('SELECT label, started_at FROM jc_cycle_current WHERE user_id = ?').get(userId);
+  if (r) return r;
+  // Before any cycle is saved, the current one is named after the year and starts with the first tick or claim.
+  const first = db.prepare(`SELECT MIN(t) t FROM (SELECT MIN(updated_at) t FROM jc_checklist WHERE user_id = ?
+    UNION ALL SELECT MIN(created_at) FROM jc_claims WHERE user_id = ?)`).get(userId, userId).t;
+  return { label: `Cycle ${new Date().getFullYear()}`, started_at: first ? String(first).slice(0, 10) : null };
+}
+function summaryOf(simple, full) {
+  return {
+    ready: simple.counts.done, applicable: simple.counts.total, na: simple.counts.na, docs_done: simple.counts.docs_done, docs_total: simple.counts.docs_total,
+    points: full.total, projected: full.projected, claims: full.counts.claims, planned: full.counts.planned,
+    kras: full.kras.map((k) => ({ code: k.code, title: k.title, max: k.max, estimated: k.estimated })),
+  };
+}
+
+export function cycles(db, userId) {
+  const simple = simpleChecklist(db, userId); const full = checklist(db, userId);
+  return {
+    current: { ...currentCycle(db, userId), summary: summaryOf(simple, full) },
+    saved: db.prepare('SELECT id, label, started_at, closed_at, summary_json FROM jc_cycles WHERE user_id = ? ORDER BY closed_at DESC, id DESC').all(userId)
+      .map((r) => ({ id: r.id, label: r.label, started_at: r.started_at, closed_at: r.closed_at, summary: JSON.parse(r.summary_json) })),
+  };
+}
+
+export function renameCurrentCycle(db, userId, body = {}) {
+  const label = cleanLabel(body.label, 'cycle');
+  const cur = currentCycle(db, userId);
+  db.prepare(`INSERT INTO jc_cycle_current (user_id, label, started_at) VALUES (?, ?, ?)
+    ON CONFLICT (user_id) DO UPDATE SET label = excluded.label`).run(userId, label, cur.started_at);
+  return cycles(db, userId).current;
+}
+
+/**
+ * Saves the current cycle (a full copy of the tracker) and starts the next one. `reset` chooses what the new cycle
+ * starts without: ticks (requirement and document ticks), notes, na (not-applicable marks), claim_docs (the document
+ * statuses of claimed records) and claims (the claimed records themselves; the portfolio records stay).
+ */
+export function saveCycle(db, userId, body = {}) {
+  const cur = currentCycle(db, userId);
+  const label = cleanLabel(body.label ?? cur.label, 'cycle you are saving');
+  const next = cleanLabel(body.next_label, 'next cycle');
+  const reset = body.reset && typeof body.reset === 'object' ? body.reset : {};
+  const bad = Object.keys(reset).filter((k) => !RESET_KEYS.includes(k));
+  if (bad.length) throw new HttpError(422, `Unknown reset option: ${bad.join(', ')}`);
+  const today = new Date().toISOString().slice(0, 10);
+  return tx(db, () => {
+    const simple = simpleChecklist(db, userId); const full = checklist(db, userId);
+    const id = db.prepare('INSERT INTO jc_cycles (user_id, label, started_at, summary_json, snapshot_json) VALUES (?, ?, ?, ?, ?)')
+      .run(userId, label, cur.started_at, JSON.stringify(summaryOf(simple, full)), JSON.stringify({ simple, full })).lastInsertRowid;
+    if (reset.ticks) db.prepare('UPDATE jc_checklist SET done = 0, docs_json = NULL, updated_at = strftime(\'%Y-%m-%dT%H:%M:%fZ\',\'now\') WHERE user_id = ?').run(userId);
+    if (reset.notes) db.prepare('UPDATE jc_checklist SET note = NULL WHERE user_id = ?').run(userId);
+    if (reset.na) db.prepare('UPDATE jc_checklist SET na = 0 WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM jc_checklist WHERE user_id = ? AND done = 0 AND na = 0 AND docs_json IS NULL AND note IS NULL').run(userId);
+    if (reset.claims) db.prepare('DELETE FROM jc_claims WHERE user_id = ?').run(userId);
+    else if (reset.claim_docs) db.prepare('UPDATE jc_claims SET docs_json = NULL WHERE user_id = ?').run(userId);
+    db.prepare(`INSERT INTO jc_cycle_current (user_id, label, started_at) VALUES (?, ?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET label = excluded.label, started_at = excluded.started_at`).run(userId, next, today);
+    return { saved_id: Number(id), ...cycles(db, userId) };
+  });
+}
+
+function savedCycle(db, userId, id) {
+  const r = db.prepare('SELECT * FROM jc_cycles WHERE user_id = ? AND id = ?').get(userId, Number(id));
+  if (!r) throw new HttpError(404, 'That saved cycle no longer exists');
+  return r;
+}
+export function getCycle(db, userId, id) {
+  const r = savedCycle(db, userId, id);
+  const snap = JSON.parse(r.snapshot_json);
+  return { id: r.id, label: r.label, started_at: r.started_at, closed_at: r.closed_at, summary: JSON.parse(r.summary_json), simple: snap.simple, full: snap.full };
+}
+export function deleteCycle(db, userId, id) {
+  savedCycle(db, userId, id);
+  db.prepare('DELETE FROM jc_cycles WHERE user_id = ? AND id = ?').run(userId, Number(id));
+  return { ok: true };
 }

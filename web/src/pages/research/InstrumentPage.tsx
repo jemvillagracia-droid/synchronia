@@ -44,7 +44,7 @@ export function InstrumentPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <div className="crumb"><span className="bar" /><span className="label"><Link to="/research?tab=instruments">Research Development · Instruments</Link></span></div>
+          <div className="crumb"><span className="bar" /><span className="label">Research and Extension · <Link to="/research?tab=instruments">Research Development</Link> · Instrument</span></div>
           <h1 className="display">{i.title}</h1>
           <div className="sub">{humanize(i.origin)}{i.source ? ` · ${i.source}` : ''}{w.projects.length ? ` · ${w.projects.map((p) => p.title).join(', ')}` : ''}</div>
         </div>

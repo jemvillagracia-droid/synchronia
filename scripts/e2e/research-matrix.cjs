@@ -19,8 +19,8 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   // Sidebar: Research has its own group
   const groups = await w.locator('.nav-group').evaluateAll((gs) => gs.map((g) => [g.getAttribute('aria-label'), [...g.querySelectorAll('a.nav-item')].map((a) => a.textContent.replace(/^\d+/, '').trim())]));
   const g = Object.fromEntries(groups);
-  ok('Sidebar: Teaching holds Academic Workspace only', JSON.stringify(g.Teaching) === JSON.stringify(['Academic Workspace']), JSON.stringify(groups));
-  ok('Sidebar: Research is its own group with Research Development', JSON.stringify(g.Research) === JSON.stringify(['Research Development']), JSON.stringify(groups));
+  ok('Sidebar: no Teaching group or Academic Workspace', !g.Teaching && !JSON.stringify(groups).includes('Academic Workspace'), JSON.stringify(groups));
+  ok('Sidebar: Research and Extension holds Research Development and Extension', JSON.stringify(g['Research and Extension']) === JSON.stringify(['Research Development', 'Extension and Engagement']), JSON.stringify(groups));
   ok('Sidebar numbering still runs in order', (await w.locator('.nav-group a.nav-item').allInnerTexts()).map((t) => t.match(/^\s*(\d+)/)?.[1]).filter(Boolean).join(',').startsWith('00,01,02,03,04,05,06'));
 
   // ── Literature matrix ──
@@ -31,7 +31,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await w.getByRole('link', { name: /Research Development/ }).click();
   // Research Development's sections are sub-items under it in the sidebar
   const subs = (await w.locator('.nav-subs .nav-sub').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
-  ok('Sidebar lists every Research Development section under it', subs.join('|') === '05.1 Dashboard|05.2 Projects|05.3 Literature review|05.4 Instruments and validation|05.5 Manuscripts|05.6 Publications|05.7 Stages', subs.join('|'));
+  ok('Sidebar lists every Research Development section under it', subs.join('|') === '04.1 Dashboard|04.2 Projects|04.3 Literature review|04.4 Instruments and validation|04.5 Manuscripts|04.6 Publications|04.7 Stages', subs.join('|'));
   ok('On Research Development, Dashboard is the current section', /Dashboard/.test(await w.locator('.nav-sub.active').innerText()));
   ok('With the sidebar showing the sections, the page does not repeat them', !(await w.locator('.res-page > .tabs').isVisible()));
   // Research statistics on the dashboard

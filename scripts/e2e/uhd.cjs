@@ -26,7 +26,7 @@ const R = []; const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PA
     if (W >= 2560) await shot(path.join(OUT, `nexus-${W}x${H}.png`));
   }
   await size(3840, 2160);
-  const pages = ['/calendar', '/academic', '/research', '/portfolio', '/credentials', '/cv', '/intelligence', '/knowledge', '/settings', '/timer', '/moodboard', '/system-check'];
+  const pages = ['/calendar', '/extension', '/research', '/portfolio', '/credentials', '/cv', '/intelligence', '/knowledge', '/settings', '/timer', '/moodboard', '/system-check'];
   const sideways = []; for (const p of pages) { await go(p); const v = await fit(); if (v.side) sideways.push(p); }
   ok(`3840×2160: ${pages.length} other pages have no sideways scroll`, !sideways.length, sideways.join(' '));
   await go('/timer'); await shot(path.join(OUT, 'timer-3840x2160.png'));

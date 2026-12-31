@@ -17,7 +17,7 @@ export const MODULES: ModuleDef[] = [
     summary: 'Unified academic and professional dashboard.', capabilities: [], resources: ['tasks', 'activities'],
   },
   {
-    id: 'academic', path: '/academic', label: 'Academic Workspace', code: '01', icon: 'academic', phase: 4,
+    id: 'academic', path: '/extension', label: 'Extension and Engagement', code: '01', icon: 'people', phase: 4,
     summary: 'The primary functional module: teaching, research, extension and faculty development — each course with its own workspace across academic years, semesters and versions.',
     capabilities: [
       { title: 'Instruction and Teaching', items: ['Course inventory and subject assignments', 'Syllabi, outcomes and program alignment', 'Weekly plans, lesson plans, materials', 'Assessments, Tables of Specifications, rubrics'] },

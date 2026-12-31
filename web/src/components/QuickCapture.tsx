@@ -29,8 +29,8 @@ const PLACEHOLDER: Record<Kind, string> = {
   moodboard: 'e.g. Use a timeline for the chapter 2 review',
 };
 
-const TASK_MODULES = ['general', 'teaching', 'research', 'extension', 'development', 'portfolio', 'cv'];
-const ACTIVITY_MODULES = ['general', 'teaching', 'research', 'extension', 'development', 'portfolio'];
+const TASK_MODULES = ['general', 'research', 'extension', 'development', 'portfolio', 'cv'];
+const ACTIVITY_MODULES = ['general', 'research', 'extension', 'development', 'portfolio'];
 const MODULE_LABEL: Record<string, string> = {
   general: 'General', teaching: 'Teaching', research: 'Research', extension: 'Extension', development: 'Faculty development',
   portfolio: 'Portfolio', cv: 'CV',

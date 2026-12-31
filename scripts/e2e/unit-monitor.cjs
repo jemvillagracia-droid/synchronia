@@ -16,7 +16,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
 
   // Empty install
   let n = (await api('GET', '/nexus')).body.command;
-  ok('MAGI is Research, Professional and Teaching', n.magi.map((m) => m.key).join() === 'research,professional,teaching', n.magi.map((m) => m.key).join());
+  ok('MAGI is Research, Professional and Extension', n.magi.map((m) => m.key).join() === 'research,professional,extension', n.magi.map((m) => m.key).join());
   ok('An empty install has no synchronization data', n.sync.overall === 0 && n.sync.areas.every((a) => a.value == null));
 
   // Records
@@ -32,7 +32,8 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Training sync counts hours against 40', v.cpd === 50);
   ok('A completed extension activity counts fully', v.extension === 100);
   const have = Object.values(v).filter((x) => x != null);
-  ok('Areas with no records stay out of the average', v.teaching === null && n.sync.overall === Math.round(have.reduce((a, x) => a + x, 0) / have.length), `${n.sync.overall} ${JSON.stringify(v)}`);
+  ok('Teaching is no longer an area', !('teaching' in v) && !n.workload.areas.some((a) => a.key === 'teaching'), JSON.stringify(v));
+  ok('Areas with records make up the average', n.sync.overall === Math.round(have.reduce((a, x) => a + x, 0) / have.length), `${n.sync.overall} ${JSON.stringify(v)}`);
   ok('MELCHIOR · 1 reads the research projects', n.magi[0].name === 'MELCHIOR · 1' && n.magi[0].status === 'ready' && /2 active/.test(n.magi[0].detail), n.magi[0].detail);
 
   await go('/settings'); await go('/');
@@ -70,7 +71,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Escape closes the pop-up', await w.locator('.um-pop').count() === 0);
   await w.locator('.um-dock-btn[data-dock="magi"]').click(); await w.waitForTimeout(250);
   const mt = await w.locator('.um-pop').innerText();
-  ok('The MAGI pop-up names all three systems', ['MELCHIOR', 'Research Development', 'BALTHASAR', 'Professional Portfolio', 'CASPER', 'Teaching and Instruction'].every((x) => mt.includes(x)), mt.slice(0, 120));
+  ok('The MAGI pop-up names all three systems', ['MELCHIOR', 'Research Development', 'BALTHASAR', 'Professional Portfolio', 'CASPER', 'Extension and Engagement'].every((x) => mt.includes(x)), mt.slice(0, 120));
   await w.keyboard.press('Escape'); await w.waitForTimeout(200);
 
   // Body parts and callouts
@@ -93,7 +94,8 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Extension at 100% is stable (pattern green)', /PATTERN: GREEN[\s\S]*STABLE[\s\S]*SYNCHRONIZED/.test(al) && await w.locator('.um-alert.high').count() === 1);
   await w.keyboard.press('Escape'); await w.waitForTimeout(200);
   await w.locator('.um-part.mech').nth(2).focus(); await w.keyboard.press('Enter'); await w.waitForTimeout(250);
-  ok('A body part opens its alert from the keyboard (teaching: no signal)', await w.locator('.um-pop[data-pop="link-teaching"]').count() === 1 && /NO SIGNAL/.test(await w.locator('.um-alert').innerText()));
+  ok('A body part opens its alert from the keyboard (left arm: extension)', await w.locator('.um-pop[data-pop="link-extension"]').count() === 1 && /STABLE/.test(await w.locator('.um-alert').innerText()));
+  ok('No teaching dock button or callout is left', await w.locator('.um-dock-btn[data-dock="teaching"]').count() === 0 && !/TEACHING/.test(await w.locator('.um-call').allInnerTexts().then((t) => t.join(' '))));
   await w.keyboard.press('Escape'); await w.waitForTimeout(200);
   await w.locator('.um-ratio').click(); await w.waitForTimeout(250);
   ok('The ratio opens the synchronization report with each area explained', /Average stage of 2 projects/.test(await w.locator('.um-pop').innerText()));
@@ -126,7 +128,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
     });
     ok(`${th || 'violet'}: every label fits its box, none runs into its rate`, !L.bad.length, L.bad.join(' | '));
     const same = Object.keys(L.calls).every((k) => L.calls[k] === (L.psy[k] ?? null));
-    ok(`${th || 'violet'}: the callouts and psychographic links show the same rates`, same && Object.keys(L.calls).length === 5, JSON.stringify(L));
+    ok(`${th || 'violet'}: the callouts and psychographic links show the same rates`, same && Object.keys(L.calls).length === 4, JSON.stringify(L));
   }
   await w.evaluate(() => { document.documentElement.removeAttribute('data-theme'); delete document.documentElement.dataset.tone; });
   const api2 = (await w.evaluate(async () => (await (await fetch('/api/nexus', { headers: { 'X-Synchronia': '1' } })).json()).command?.sync).catch(() => null));

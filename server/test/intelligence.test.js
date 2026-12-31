@@ -73,9 +73,11 @@ after(async () => { server.close(); db.close(); await browser?.close(); fs.rmSyn
 
 const AY = '?from=2026-06-01&to=2027-05-31';
 
-test('catalog lists sections A–D, indicators with their date basis, and seven report types', async () => {
+test('catalog lists sections A–C (no teaching section), indicators with their date basis, and seven report types', async () => {
   const c = (await call('GET', '/intelligence/catalog')).body;
-  assert.deepEqual(c.sections.map((s) => s.code), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(c.sections.map((s) => s.key), ['research', 'extension', 'portfolio']);
+  assert.deepEqual(c.sections.map((s) => s.code), ['A', 'B', 'C']);
+  assert.ok(!c.metrics.some((m) => ['courses', 'classes', 'syllabi', 'materials', 'dev_activities'].includes(m.key)), 'teaching indicators are gone');
   assert.ok(c.metrics.every((m) => m.basis), 'every indicator says what it is counted by');
   assert.deepEqual(c.reports.map((r) => r.key), ['annual_academic', 'faculty_development', 'research_productivity', 'extension', 'professional_development', 'portfolio_summary', 'custom']);
 });
@@ -83,12 +85,8 @@ test('catalog lists sections A–D, indicators with their date basis, and seven 
 test('analytics count only records in the period, and report undated records instead of guessing', async () => {
   const a = (await call('GET', `/intelligence/analytics${AY}`)).body;
   assert.equal(a.period.label, 'June 1, 2026 – May 31, 2027');
-  assert.equal(A(a, 'courses').count, 1, 'only the course offered in AY 2026-2027');
-  assert.equal(A(a, 'classes').count, 2);
-  assert.deepEqual(A(a, 'classes').sums, [{ field: 'student_count', unit: 'students', value: 75, missing: 0 }]);
-  assert.equal(A(a, 'syllabi').count, 1);
-  assert.equal(A(a, 'materials').count, 1);
-  const dev = A(a, 'dev_activities');
+  assert.ok(!a.sections.some((s) => s.key === 'academic'), 'teaching records are kept but not reported');
+  const dev = A(a, 'trainings');
   assert.equal(dev.count, 3, 'two trainings attended plus one as speaker, all dated in the period');
   assert.equal(dev.undated, 1, 'the undated orientation is reported, not counted');
   assert.equal(dev.sums.find((s) => s.unit === 'hours').value, 30);
@@ -107,8 +105,7 @@ test('analytics count only records in the period, and report undated records ins
   assert.ok(!a.sections.some((s) => s.key === 'admin'), 'Administrative analytics are retired');
 
   const all = (await call('GET', '/intelligence/analytics')).body;
-  assert.equal(A(all, 'courses').count, 2);
-  assert.equal(A(all, 'dev_activities').count, 5, 'without a period every record counts, dated or not');
+  assert.equal(A(all, 'trainings').count, 5, 'without a period every record counts, dated or not');
   const none = (await call('GET', '/intelligence/analytics?from=2010-01-01&to=2010-12-31')).body;
   assert.equal(none.totals.records, 0);
 });
@@ -117,17 +114,15 @@ test('every figure is traceable to its records, and support is distinguished hon
   const a = (await call('GET', `/intelligence/analytics${AY}`)).body;
   const award = A(a, 'awards').sources[0];
   assert.deepEqual({ type: award.type, id: award.id, title: award.title, support: award.support, evidence: award.evidence }, { type: 'awards', id: ids.award, title: 'Best Paper Award', support: 'evidenced', evidence: 1 });
-  const tr = A(a, 'dev_activities').sources.find((s) => s.id === ids.training);
+  const tr = A(a, 'trainings').sources.find((s) => s.id === ids.training);
   assert.equal(tr.support, 'confirmed');
-  assert.equal(A(a, 'dev_activities').support.self_reported, 2);
-  assert.equal(A(a, 'syllabi').sources[0].support, 'system');
-  assert.match(A(a, 'syllabi').sources[0].title, /^EDUC 101 · v1$/);
+  assert.equal(A(a, 'trainings').support.self_reported, 2);
 
   const ev = (await call('GET', `/intelligence/analytics${AY}&support=evidenced`)).body;
   assert.equal(ev.totals.records, 1);
   assert.equal(A(ev, 'awards').count, 1);
   const conf = (await call('GET', `/intelligence/analytics${AY}&support=confirmed`)).body;
-  assert.equal(A(conf, 'dev_activities').count, 1, 'self-reported trainings left out');
+  assert.equal(A(conf, 'trainings').count, 1, 'self-reported trainings left out');
 
   const m = (await call('GET', `/intelligence/metrics/publications${AY}`)).body;
   assert.equal(m.sources[0].title, 'Inclusion in Rural Schools');
@@ -135,11 +130,13 @@ test('every figure is traceable to its records, and support is distinguished hon
 });
 
 test('filters are validated', async () => {
-  for (const q of ['?from=2026-13', '?from=2027-01-01&to=2026-01-01', '?sections=academic,bogus', '?support=maybe']) {
+  for (const q of ['?from=2026-13', '?from=2027-01-01&to=2026-01-01', '?sections=research,bogus', '?support=maybe']) {
     assert.equal((await call('GET', `/intelligence/analytics${q}`)).status, 422, q);
   }
   const only = (await call('GET', '/intelligence/analytics?sections=research,portfolio')).body;
-  assert.deepEqual(only.sections.map((s) => s.code), ['B', 'D']);
+  assert.deepEqual(only.sections.map((s) => s.code), ['A', 'C']);
+  const old = (await call('GET', '/intelligence/analytics?sections=academic,research')).body;
+  assert.deepEqual(old.sections.map((s) => s.key), ['research'], 'the retired teaching section in an older link is ignored');
 });
 
 test('Word report: summary, detail rows citing [S#] sources, source list, signatures', async () => {
@@ -151,8 +148,9 @@ test('Word report: summary, detail rows citing [S#] sources, source list, signat
   assert.match(text, /Annual Academic Accomplishment Report/);
   assert.match(text, /Period: June 1, 2026 – May 31, 2027/);
   assert.match(text, /This report is generated from \d+ records/);
-  assert.match(text, /Summary Indicator Count Totals Support Courses managed 1/);
-  assert.match(text, /Faculty development activities 3 30 hours; 4 CPD units/);
+  assert.match(text, /Summary Indicator Count Totals Support Research projects initiated 1/);
+  assert.doesNotMatch(text, /Courses managed|Syllabi prepared|Classes handled/, 'teaching is no longer reported');
+  assert.match(text, /Trainings 3 30 hours; 4 CPD units/);
   assert.match(text, /S\d+ Best Paper Award March 20, 2027 National Evidence \(1 file\)/);
   assert.match(text, /1 undated record was left out/);
   assert.match(text, /Source records Ref Record type Title Date Support Record ID/);

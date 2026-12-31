@@ -4,7 +4,6 @@ import { BrandMark, Icon } from './Icon';
 import { useApp } from './AppContext';
 import { NAV, isActive, navCode, activeSub } from '../lib/nav';
 import { setNotificationPrefs } from '../lib/timer';
-import { decodeHeading } from '../lib/decode';
 import { prepareAlarm } from '../lib/alarm';
 import { applyTheme } from '../lib/themes';
 import { TimerChip } from '../pages/TimerPage';
@@ -273,13 +272,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const prevSection = useRef(section);
   const sameArea = prevSection.current === section;
   useEffect(() => { prevSection.current = section; }, [section]);
-  // Each page's title decodes into place when the page opens (after lazy pages have rendered).
-  useEffect(() => {
-    let tries = 0; let t = 0;
-    const run = () => { const h = document.querySelector<HTMLElement>('main .page-head h1, main h1.display'); if (h) decodeHeading(h); else if (++tries < 10) t = window.setTimeout(run, 60); };
-    t = window.setTimeout(run, 30);
-    return () => window.clearTimeout(t);
-  }, [section]);
+  // Page titles appear in place, still and aligned the same on every page (no decoding or sliding).
   // Deep links to a record pop-up: ?new=<type> opens a new record of that type, ?open=<type>:<id> an existing one.
   const navigateTo = useNavigate();
   const { openNew: deepNew, openRecord: deepOpen } = useApp();
@@ -301,7 +294,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   // Keyboard, simple to complex (the full list is in the Keyboard shortcuts dialog: ? or F1).
   useEffect(() => {
-    const GO: Record<string, string> = { n: '/', c: '/calendar', t: '/timer', m: '/moodboard', a: '/academic', r: '/research', p: '/portfolio', k: '/credentials', v: '/cv', i: '/intelligence', l: '/knowledge', s: '/settings', h: '/system-check' };
+    const GO: Record<string, string> = { n: '/', c: '/calendar', t: '/timer', m: '/moodboard', e: '/extension', r: '/research', p: '/portfolio', k: '/credentials', v: '/cv', i: '/intelligence', l: '/knowledge', s: '/settings', h: '/system-check' };
     const items = NAV.flatMap((g) => g.items).filter((i) => !i.action);
     const consume = (e: KeyboardEvent) => { e.preventDefault(); e.stopImmediatePropagation(); };
     const onKey = (e: KeyboardEvent) => {

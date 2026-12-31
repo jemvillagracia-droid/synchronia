@@ -8,7 +8,6 @@ export const WIDGETS = [
   { id: 'profile', title: 'Professional Profile' },
   { id: 'development', title: 'Academic Development' },
   { id: 'deadlines', title: 'Upcoming Deadlines' },
-  { id: 'teaching', title: 'Teaching Portfolio' },
   { id: 'research', title: 'Research Productivity' },
   { id: 'extension', title: 'Extension Activities' },
   { id: 'pd', title: 'Professional Development' },
@@ -20,9 +19,9 @@ export const WIDGETS = [
 
 /** Default widget order shifts with the user's role, until they customise it. */
 const MODE_PRIORITY = {
-  instructor: ['profile', 'teaching', 'deadlines', 'development', 'pd', 'research'],
+  instructor: ['profile', 'deadlines', 'development', 'pd', 'research', 'extension'],
   researcher: ['profile', 'research', 'deadlines', 'development', 'extension', 'pd'],
-  faculty_development: ['profile', 'development', 'pd', 'deadlines', 'teaching', 'research'],
+  faculty_development: ['profile', 'development', 'pd', 'deadlines', 'research', 'extension'],
 };
 
 export function defaultLayout(mode = 'instructor') {
@@ -369,8 +368,9 @@ function commandDisplay(db, userId, t) {
   const LIMITS = { caution: 5, danger: 10 };
   const workload = db.prepare(`SELECT module, COUNT(*) n FROM tasks WHERE user_id = ? AND ${open} GROUP BY module`).all(userId);
   const wl = Object.fromEntries(workload.map((w) => [w.module, w.n]));
-  const areas = [['teaching', 'Teaching'], ['research', 'Research'], ['portfolio', 'Portfolio and CV'], ['general', 'General']]
-    .map(([k, label]) => ({ key: k, label, open: (wl[k] || 0) + (k === 'portfolio' ? (wl.cv || 0) : 0) + (k === 'research' ? (wl.extension || 0) + (wl.development || 0) : 0) }));
+  // Teaching is no longer an area of its own (the Academic Workspace is hidden): older teaching tasks count under General.
+  const areas = [['research', 'Research and Extension'], ['portfolio', 'Portfolio and CV'], ['general', 'General']]
+    .map(([k, label]) => ({ key: k, label, open: (wl[k] || 0) + (k === 'portfolio' ? (wl.cv || 0) : 0) + (k === 'research' ? (wl.extension || 0) + (wl.development || 0) : 0) + (k === 'general' ? (wl.teaching || 0) : 0) }));
 
   // MAGI subsystems
   const pAttention = (() => {
@@ -396,8 +396,11 @@ function commandDisplay(db, userId, t) {
   const cvCount = Object.fromEntries(cvs.map((c) => [c.status, c.n]));
   let cvPending = 0;
   for (const c of db.prepare("SELECT id FROM cv_profiles WHERE user_id = ? AND status = 'draft' AND deleted_at IS NULL").all(userId)) cvPending += pendingCount(db, userId, c.id);
-  const active = db.prepare("SELECT DISTINCT course_id FROM teaching_assignments WHERE user_id = ? AND deleted_at IS NULL AND status = 'active'").all(userId).map((r) => r.course_id);
-  const approved = active.filter((cid) => db.prepare("SELECT COUNT(*) n FROM syllabi WHERE user_id = ? AND course_id = ? AND deleted_at IS NULL AND status = 'approved'").get(userId, cid).n).length;
+  const ext = db.prepare("SELECT status, COUNT(*) n FROM extension_projects WHERE user_id = ? AND deleted_at IS NULL GROUP BY status").all(userId);
+  const extN = Object.fromEntries(ext.map((e) => [e.status, e.n]));
+  const extTotal = ext.reduce((a, e) => a + (e.status === 'cancelled' ? 0 : e.n), 0);
+  // Extension activities whose end date has passed but are still marked planned or ongoing need their status updated.
+  const extLate = db.prepare("SELECT COUNT(*) n FROM extension_projects WHERE user_id = ? AND deleted_at IS NULL AND status IN ('planned','ongoing') AND end_date IS NOT NULL AND end_date < ?").get(userId, t).n;
   // Research: live projects (not completed or discontinued) not touched in 60 days count as stalled.
   const rp = db.prepare("SELECT status, updated_at FROM research_projects WHERE user_id = ? AND deleted_at IS NULL").all(userId);
   const pubs = db.prepare("SELECT COUNT(*) n, SUM(status = 'published') p FROM publications WHERE user_id = ? AND deleted_at IS NULL").get(userId);
@@ -417,17 +420,16 @@ function commandDisplay(db, userId, t) {
         : pAttention.attention ? `${pAttention.attention} of ${pAttention.total} records need evidence or details`
           : cvPending ? `${cvPending} new record${cvPending === 1 ? '' : 's'} to review in CV drafts`
             : (pAttention.total === 1 ? 'The record is evidenced and complete' : `All ${pAttention.total} records evidenced and complete`) },
-    { key: 'teaching', name: 'CASPER · 3', system: 'Teaching and Instruction',
-      status: !active.length ? 'no_data' : approved === active.length ? 'ready' : 'review',
-      detail: !active.length ? 'No active classes' : `${approved} of ${active.length} active course${active.length === 1 ? '' : 's'} have an approved syllabus` },
+    { key: 'extension', name: 'CASPER · 3', system: 'Extension and Engagement',
+      status: !extTotal ? 'no_data' : extLate ? 'review' : 'ready',
+      detail: !extTotal ? 'No extension activities yet'
+        : extLate ? `${extLate} activit${extLate === 1 ? 'y has' : 'ies have'} ended but ${extLate === 1 ? 'is' : 'are'} still marked planned or ongoing`
+          : `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing · ${extN.planned || 0} planned` },
   ];
 
   // Synchronization ratio per life area (0-100, null when the area has nothing recorded yet)
   const STAGE = { idea: 10, proposal: 25, approved: 40, data_collection: 55, analysis: 70, writing: 85, completed: 100 };
   const research = rp.filter((r) => r.status !== 'discontinued');
-  const ext = db.prepare("SELECT status, COUNT(*) n FROM extension_projects WHERE user_id = ? AND deleted_at IS NULL GROUP BY status").all(userId);
-  const extN = Object.fromEntries(ext.map((e) => [e.status, e.n]));
-  const extTotal = ext.reduce((a, e) => a + (e.status === 'cancelled' ? 0 : e.n), 0);
   const cpdHours = db.prepare(`SELECT COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
       AND substr(COALESCE(start_date,''),1,4) = ?`).get(userId, t.slice(0, 4)).h;
   const CPD_TARGET = 40;
@@ -439,20 +441,16 @@ function commandDisplay(db, userId, t) {
     { key: 'professional', label: 'Professional', link: 'A2',
       value: pAttention.total ? pct(((pAttention.total - pAttention.attention) / pAttention.total) * 100) : null,
       basis: pAttention.total ? `${pAttention.total - pAttention.attention} of ${pAttention.total} portfolio records evidenced and complete` : 'No portfolio records yet' },
-    { key: 'teaching', label: 'Teaching', link: 'A3',
-      value: active.length ? pct((approved / active.length) * 100) : null,
-      basis: active.length ? `${approved} of ${active.length} active courses with an approved syllabus` : 'No active classes' },
-    { key: 'extension', label: 'Extension', link: 'A4',
+    { key: 'extension', label: 'Extension', link: 'A3',
       value: extTotal ? pct((((extN.ongoing || 0) * 0.6 + (extN.completed || 0)) / extTotal) * 100) : null,
       basis: extTotal ? `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing of ${extTotal}` : 'No extension activities yet' },
-    { key: 'cpd', label: 'Development', link: 'A5',
+    { key: 'cpd', label: 'Development', link: 'A4',
       value: cpdHours ? pct((cpdHours / CPD_TARGET) * 100) : null,
       basis: cpdHours ? `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} training hours this year` : `No training hours this year (target ${CPD_TARGET})` },
   ];
   // Progress so far, per area: what each synchronization ratio is made of
   const STAGE_LABEL = { idea: 'Idea', proposal: 'Proposal', approved: 'Approved', data_collection: 'Data collection', analysis: 'Analysis', writing: 'Writing', completed: 'Completed' };
   const byStage = Object.fromEntries(Object.keys(STAGE_LABEL).map((k) => [k, rp.filter((r) => r.status === k).length]));
-  const courseRows = active.length ? db.prepare(`SELECT id, code, title FROM courses WHERE user_id = ? AND deleted_at IS NULL AND id IN (${active.map(() => '?').join(',')})`).all(userId, ...active) : [];
   const monthsSoFar = Number(t.slice(5, 7));
   const monthly = db.prepare(`SELECT CAST(substr(start_date,6,2) AS INTEGER) m, COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
       AND substr(COALESCE(start_date,''),1,4) = ? GROUP BY m`).all(userId, t.slice(0, 4));
@@ -464,10 +462,6 @@ function commandDisplay(db, userId, t) {
       { label: 'Papers published', value: pubs.p || 0, max: Math.max(1, pubs.n || 0), note: `${pubs.p || 0} of ${pubs.n || 0}` },
     ] },
     professional: { title: 'Records evidenced and complete, by portfolio area', unit: 'records', items: pAttention.groups.map((g) => ({ label: g.label, value: g.ok, max: Math.max(1, g.total), note: `${g.ok} of ${g.total}` })) },
-    teaching: { title: 'Active courses with an approved syllabus', unit: 'courses', items: courseRows.map((c) => {
-      const ok = db.prepare("SELECT COUNT(*) n FROM syllabi WHERE user_id = ? AND course_id = ? AND deleted_at IS NULL AND status = 'approved'").get(userId, c.id).n > 0;
-      return { label: [c.code, c.title].filter(Boolean).join(' · '), value: ok ? 1 : 0, max: 1, note: ok ? 'Approved' : 'Not yet' };
-    }) },
     extension: { title: 'Extension activities by status', unit: 'activities', items: ['planned', 'ongoing', 'completed', 'cancelled'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), value: extN[k] || 0, max: Math.max(1, ext.reduce((a, e) => a + e.n, 0)) })) },
     cpd: { title: `Training hours this year, month by month (target ${CPD_TARGET})`, unit: 'hours', items: MON.slice(0, monthsSoFar).map((label, i) => {
       const h = Math.round((monthly.find((m) => m.m === i + 1)?.h || 0) * 10) / 10; running += h;
@@ -476,7 +470,6 @@ function commandDisplay(db, userId, t) {
   };
   charts.research.summary = `${research.length} project${research.length === 1 ? '' : 's'} · ${done} completed · ${pubs.p || 0} published`;
   charts.professional.summary = `${pAttention.total - pAttention.attention} of ${pAttention.total} records evidenced and complete`;
-  charts.teaching.summary = `${approved} of ${active.length} active course${active.length === 1 ? '' : 's'} ready`;
   charts.extension.summary = `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing · ${extN.planned || 0} planned`;
   charts.cpd.summary = `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} hours so far this year`;
   for (const a of areasSync) a.chart = charts[a.key];

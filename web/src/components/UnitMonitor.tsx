@@ -11,9 +11,9 @@ import { EvaCalendar, useCalendar } from './EvaCalendar';
 import { formatTime, remaining, useTimer } from '../lib/timer';
 
 type Area = Command['sync']['areas'][number];
-export type DockKey = 'calendar' | 'deadlines' | 'profile' | 'activity' | 'development' | 'teaching' | 'research' | 'extension' | 'pd'
+export type DockKey = 'calendar' | 'deadlines' | 'profile' | 'activity' | 'development' | 'research' | 'extension' | 'pd'
   | 'recent_records' | 'accomplishments' | 'recent_cvs' | 'captures' | 'sync' | 'magi'
-  | 'link-research' | 'link-professional' | 'link-teaching' | 'link-extension' | 'link-cpd';
+  | 'link-research' | 'link-professional' | 'link-extension' | 'link-cpd';
 
 const lvlOf = (v: number | null) => (v == null ? 'off' : v < 40 ? 'low' : v < 75 ? 'mid' : 'high');
 const pad3 = (n: number) => String(Math.round(n)).padStart(3, '0');
@@ -82,8 +82,8 @@ function LcdClock({ c, next, onOpen }: { c: Command; next: Nexus['deadlines']['i
   );
 }
 
-/* ───────── MAGI: Research · Professional · Teaching ───────── */
-const MAGI_LINK: Record<string, string> = { research: '/research', professional: '/portfolio', teaching: '/academic' };
+/* ───────── MAGI: Research · Professional · Extension ───────── */
+const MAGI_LINK: Record<string, string> = { research: '/research', professional: '/portfolio', extension: '/extension' };
 const MAGI_STATUS = { ready: '承認 · READY', review: '審議 · REVIEW', no_data: '待機 · NO DATA' };
 export function MagiPanel({ m }: { m: Command['magi'] }) {
   const by = (k: string) => m.find((x) => x.key === k)!;
@@ -101,7 +101,7 @@ export function MagiPanel({ m }: { m: Command['magi'] }) {
       <div className="eva-cap"><span>MAGI · 提訴 決議</span><span className="eva-cap-sub">FILE: NEXUS_SYS · PRIORITY AAA</span></div>
       <div className="um-magi-stage">
         <Block s={by('professional')} cls="top" />
-        <Block s={by('teaching')} cls="left" />
+        <Block s={by('extension')} cls="left" />
         <Block s={by('research')} cls="right" />
         <div className={`um-magi-core ${review ? 'review' : ''}`}>MAGI<small>{verdict}</small></div>
       </div>
@@ -204,11 +204,12 @@ const HUMAN: Record<string, string[]> = {
     'M162,437 L184,437 C196,440 202,446 200,452 L160,452 Z',
   ],
 };
-const PART_AREA: Record<string, string> = { head: 'research', core: 'professional', armL: 'teaching', armR: 'extension', legs: 'cpd' };
-const PART_DOCK: Record<string, DockKey> = { head: 'link-research', core: 'link-professional', armL: 'link-teaching', armR: 'link-extension', legs: 'link-cpd' };
+// Both arms are Extension: teaching is no longer an area (the Academic Workspace is hidden).
+const PART_AREA: Record<string, string> = { head: 'research', core: 'professional', armL: 'extension', armR: 'extension', legs: 'cpd' };
+const PART_DOCK: Record<string, DockKey> = { head: 'link-research', core: 'link-professional', armL: 'link-extension', armR: 'link-extension', legs: 'link-cpd' };
 const NODE: Record<string, [number, number]> = { head: [138, 57], core: [150, 140], armL: [88, 222], armR: [206, 230], legs: [131, 348] };
 // Callout boxes: the machine's areas on the left, the pilot's on the right
-const CALL: Record<string, [number, number]> = { head: [-142, 64], armL: [-142, 300], legs: [-142, 470], core: [252, 160], armR: [252, 380] };
+const CALL: Record<string, [number, number]> = { head: [-142, 64], legs: [-142, 470], core: [252, 160], armR: [252, 380] };
 const CW = 184; // callout width: code, the full area name and its rate, with room between them
 /** A callout label that never runs into the rate: squeezed (never cut) if a font renders it wider than its slot. */
 function FitText({ x, y, max, className, children }: { x: number; y: number; max: number; className: string; children: string }) {
@@ -478,13 +479,12 @@ export function UnitMonitor({ data, dock, onOpen, cal, head }: { data: Nexus; do
 }
 
 /* ───────── Area synchronization alert ───────── */
-const AREA_DOCK: Record<string, DockKey> = { research: 'research', professional: 'development', teaching: 'teaching', extension: 'extension', cpd: 'pd' };
-const AREA_PATH: Record<string, string> = { research: '/research', professional: '/portfolio', teaching: '/academic', extension: '/academic', cpd: '/portfolio/development' };
+const AREA_DOCK: Record<string, DockKey> = { research: 'research', professional: 'development', extension: 'extension', cpd: 'pd' };
+const AREA_PATH: Record<string, string> = { research: '/research', professional: '/portfolio', extension: '/extension', cpd: '/portfolio/development' };
 const ADVICE: Record<string, [string, string, string, string]> = {
   // [no data, low, partial, good]
   research: ['No research projects yet. Register a project to link this area.', 'Projects sit at early stages. Move one project to its next stage.', 'Keep the active projects moving towards writing and completion.', 'Research is well along. Keep it moving.'],
   professional: ['No portfolio records yet. Add your education, trainings or awards.', 'Most records lack evidence or details. Link certificates and fill the missing fields.', 'Some records still need evidence or details.', 'Every record is evidenced and complete.'],
-  teaching: ['No active classes. Add a teaching load for this term.', 'Active courses lack an approved syllabus. Finish and approve them.', 'Some active courses still need an approved syllabus.', 'Every active course has an approved syllabus.'],
   extension: ['No extension activities yet. Plan one with the community.', 'Extension activities are still at planning. Start or finish one.', 'Activities are under way. Finish them and record the results.', 'Extension work is completed and recorded.'],
   cpd: ['No training hours this year. Record a training or seminar you attended.', 'Training hours are well below the yearly target.', 'Training hours are on the way to the yearly target.', 'The yearly training target is met.'],
 };

@@ -21,7 +21,7 @@ export function TimelinePage() {
   const years: Record<string, any[]> = {};
   for (const e of data?.events || []) (years[e.date.slice(0, 4)] ||= []).push(e);
   return (
-    <PortfolioShell title="Professional Timeline" crumb="Portfolio · Timeline" sub="Your career in order, built from your records. Each entry opens its record; the date is when it happened, not when you entered it.">
+    <PortfolioShell title="Professional Timeline" crumb="Professional Timeline" sub="Your career in order, built from your records. Each entry opens its record; the date is when it happened, not when you entered it.">
       <div className="stack">
         <div className="row wrap" style={{ gap: 'var(--s-3)' }}>
           <input className="input" style={{ maxWidth: 300 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by words" aria-label="Filter the timeline" />

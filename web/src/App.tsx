@@ -30,7 +30,7 @@ const ProfilePage = page(() => import('./pages/ProfilePage'), 'ProfilePage');
 const SettingsPage = page(() => import('./pages/SettingsPage'), 'SettingsPage');
 const CvStudio = page(() => import('./pages/cv/CvStudio'), 'CvStudio');
 const CvEditor = page(() => import('./pages/cv/CvEditor'), 'CvEditor');
-const AcademicPage = page(() => import('./pages/academic/AcademicPage'), 'AcademicPage');
+const ExtensionPage = page(() => import('./pages/ExtensionPage'), 'ExtensionPage');
 const TimerPage = page(() => import('./pages/TimerPage'), 'TimerPage');
 const SyllabusPage = page(() => import('./pages/academic/SyllabusPage'), 'SyllabusPage');
 const ResearchPage = page(() => import('./pages/research/ResearchPage'), 'ResearchPage');
@@ -47,6 +47,12 @@ function preloadPages() {
   const w = window as Window & { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number };
   if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 2500 }); else window.setTimeout(run, 1200);
 }
+/** The Academic Workspace is hidden: old links (bookmarks, the Knowledge page, shortcuts) open Extension, or Research. */
+function AcademicRedirect() {
+  const tab = new URLSearchParams(window.location.search).get('tab');
+  return <Navigate to={tab === 'research' ? '/research' : '/extension'} replace />;
+}
+
 function PageLoading() {
   return <div className="page" aria-busy="true"><div className="skeleton" style={{ height: 28, width: 280, marginBottom: 16 }} /><div className="skeleton" style={{ height: 220 }} /></div>;
 }
@@ -116,7 +122,8 @@ export function App() {
                 <Route path="/credentials" element={<CredentialsPage />} />
                 <Route path="/portfolio/credentials" element={<Navigate to="/credentials" replace />} />
                 <Route path="/portfolio/:category" element={<PortfolioCategoryPage />} />
-                <Route path="/academic" element={<AcademicPage />} />
+                <Route path="/academic" element={<AcademicRedirect />} />
+                <Route path="/extension" element={<ExtensionPage />} />
                 <Route path="/academic/courses/:id" element={<CoursePage />} />
                 <Route path="/academic/syllabi/:id" element={<SyllabusPage />} />
                 <Route path="/research" element={<ResearchPage />} />
