@@ -11,6 +11,7 @@ export interface Preferences {
   sidebar_collapsed: boolean;
   reduce_motion?: boolean;
   notify_desktop?: boolean;
+  notify_deadlines?: boolean;
   notify_sound?: boolean;
   alarm_style?: 'battle' | 'beep';
   alarm_volume?: number;

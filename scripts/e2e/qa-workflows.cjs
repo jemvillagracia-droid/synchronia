@@ -169,15 +169,15 @@ const launch = async () => {
   await w.getByRole('button', { name: 'Stop copying' }).click(); await w.waitForTimeout(500);
 
   // ── 8c. Notification settings ──
-  await go('/settings'); await w.waitForSelector('text=Windows notifications while SYNCHRONIA is in the background');
+  await go('/settings'); await w.waitForSelector('text=System Timer notifications while SYNCHRONIA is in the background');
   await w.getByLabel('Sounds for System Timer warnings and “system down”').uncheck(); await w.waitForTimeout(600);
   const mirrored = await w.evaluate(() => JSON.parse(localStorage.getItem('synchronia-notify') || '{}'));
   ok('Turning timer sounds off is saved and reaches the timer', (await api('GET', '/preferences')).body.notify_sound === false && mirrored.sound === false);
   await w.getByLabel('Sounds for System Timer warnings and “system down”').check(); await w.waitForTimeout(400);
   await w.route('**/api/preferences', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'Disk is full' }) }) : route.continue()));
   const okB = await w.locator('.toast.ok').count();
-  await w.getByLabel('Windows notifications while SYNCHRONIA is in the background').click(); await w.waitForTimeout(900);
-  ok('A setting that fails to save goes back, says why, and shows no success', await w.getByLabel('Windows notifications while SYNCHRONIA is in the background').isChecked()
+  await w.getByLabel('System Timer notifications while SYNCHRONIA is in the background').click(); await w.waitForTimeout(900);
+  ok('A setting that fails to save goes back, says why, and shows no success', await w.getByLabel('System Timer notifications while SYNCHRONIA is in the background').isChecked()
     && /Setting not saved: Disk is full/.test((await w.locator('.toast.error').allInnerTexts()).join(' ')) && (await w.locator('.toast.ok').count()) === okB);
   await w.unroute('**/api/preferences');
 

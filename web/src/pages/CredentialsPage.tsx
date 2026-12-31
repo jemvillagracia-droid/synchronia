@@ -17,7 +17,10 @@ interface Indicator { code: string; title: string; points: number | null; unit: 
 interface Criterion { code: string; title: string; max: number; bonus: boolean; estimated: number; indicators: Indicator[] }
 interface Kra { code: string; title: string; max: number; estimated: number; criteria: Criterion[] }
 interface Action { claim_id: number; indicator: string; kra: string; record: string; document: string; status: DocStatus; value: number }
+interface Rating { id: number; academic_year: string; semester: 1 | 2 | 3; set_rating: number | null; sef_rating: number | null }
+interface Ratings { rows: Rating[]; set_average: number | null; sef_average: number | null; set_count: number; sef_count: number }
 interface Checklist {
+  ratings?: Ratings;
   source: string; total: number; projected: number; note: string; kras: Kra[]; actions: Action[];
   counts: { claims: number; planned: number; suggestions: number; docs_total: number; docs_secured: number; docs_missing: number; docs_pending: number; docs_unchecked: number };
 }
@@ -251,6 +254,7 @@ export function CredentialsPage() {
                   if (!list.length) return null;
                   return [
                     <tr key={cr.code} className="sc-crit-row"><td colSpan={7}>Criterion {cr.code.split('.').pop()} — {cr.title}<span className="faint"> · maximum {cr.max}{cr.bonus ? ' (bonus)' : ''} · estimated {pts(crEst.get(cr.code) || 0)}</span></td></tr>,
+                    cr.code === 'I.A' && c.ratings ? <tr key="ratings" className="jc-detail"><td colSpan={7}><RatingsTable r={c.ratings} onCall={call} /></td></tr> : null,
                     ...list.flatMap((i) => {
                       const ind = inds.get(i.code);
                       const n = ind?.claims.length || 0; const sg = ind?.suggestions.length || 0;
@@ -282,7 +286,7 @@ export function CredentialsPage() {
                               onClick={() => markNa(i, !i.na)}>{i.na ? 'Applies' : 'N/A'}</button>
                           </span></td>
                         </tr>,
-                        isOpen && ind ? <tr key={`${i.code}-d`} className="jc-detail"><td colSpan={7}><ClaimsDetail ind={ind} onCall={call} onDoc={setDoc} openRecord={openRecord} /></td></tr> : null,
+                        isOpen && ind ? <tr key={`${i.code}-d`} className="jc-detail"><td colSpan={7}><ClaimsDetail ind={ind} rated={i.code === 'I.A.1' ? c.ratings?.set_average : i.code === 'I.A.2' ? c.ratings?.sef_average : null} onCall={call} onDoc={setDoc} openRecord={openRecord} /></td></tr> : null,
                       ];
                     }),
                   ];
@@ -304,13 +308,14 @@ function SaveCycleDialog({ cyc, onClose, onDone }: { cyc: Cycles; onClose: () =>
   const { toast } = useApp();
   const [label, setLabel] = useState(cyc.current.label);
   const [next, setNext] = useState(() => nextName(cyc.current.label));
-  const [reset, setReset] = useState({ ticks: true, claim_docs: true, notes: false, na: false, claims: false });
+  const [reset, setReset] = useState({ ticks: true, claim_docs: true, notes: false, na: false, claims: false, ratings: false });
   const [busy, setBusy] = useState(false);
   const sm = cyc.current.summary;
   const OPTS: [keyof typeof reset, string, string][] = [
     ['ticks', 'Untick every requirement and document', 'The checklist starts empty for the new cycle.'],
     ['claim_docs', 'Clear the document statuses of claimed records', 'Records stay claimed; their documents go back to “not checked”.'],
     ['claims', 'Remove the claimed records from the tracker', 'Your portfolio records are kept and are suggested again.'],
+    ['ratings', 'Clear the SET and SEF ratings', 'The ratings per semester under KRA I start empty.'],
     ['notes', 'Clear the notes', 'Notes on each requirement.'],
     ['na', 'Clear the N/A marks', 'Every requirement counts again.'],
   ];
@@ -418,7 +423,7 @@ function SnapshotTable({ v }: { v: SavedCycle }) {
                 <td className="c">{i.na ? '—' : i.done ? '☑' : '☐'}</td>
                 <td className="code">{short(i.code)}</td>
                 <td><span className="sc-title">{i.title}</span>{i.note && <span className="faint" style={{ display: 'block', fontSize: 12.5 }}>{i.note}</span>}</td>
-                <td>{ind?.claims.map((cl) => <span key={cl.claim_id} style={{ display: 'block', fontSize: 13 }}>{cl.title}{cl.status === 'planned' ? ' (planned)' : ''}</span>)}</td>
+                <td>{i.code === 'I.A.1' || i.code === 'I.A.2' ? (v.full.ratings?.rows || []).map((r) => { const n = i.code === 'I.A.1' ? r.set_rating : r.sef_rating; return n == null ? null : <span key={`r${r.id}`} style={{ display: 'block', fontSize: 13 }}>AY {r.academic_year} {SEM[r.semester]}: {pts(n)}</span>; }) : null}{ind?.claims.map((cl) => <span key={cl.claim_id} style={{ display: 'block', fontSize: 13 }}>{cl.title}{cl.status === 'planned' ? ' (planned)' : ''}</span>)}</td>
                 <td className="num">{ind?.estimated ? pts(ind.estimated) : ''}</td>
                 <td>{i.na ? <span className="sc-na-label">Not applicable</span> : <span className="sc-docs">{i.docs.map((d) => <span key={d.index} className={`sc-doc ${d.done ? 'on' : ''}`} title={d.label}>{d.done ? '☑' : '☐'} {d.short}</span>)}</span>}</td>
               </tr>
@@ -427,6 +432,55 @@ function SnapshotTable({ v }: { v: SavedCycle }) {
         </tbody>
       ))}
     </table>
+  );
+}
+
+const SEM: Record<number, string> = { 1: '1st Semester', 2: '2nd Semester', 3: 'Summer' };
+/** KRA I, Criterion A: the student (SET) and supervisor (SEF) rating of each semester; their averages give the points. */
+function RatingsTable({ r, onCall }: { r: Ratings; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
+  const { toast } = useApp();
+  const last = r.rows[r.rows.length - 1];
+  const now = new Date(); const y0 = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
+  // The next semester after the last one entered, or the current academic year.
+  const next = last ? (last.semester === 1 ? { ay: last.academic_year, sem: 2 } : { ay: last.academic_year.replace(/\d{4}/g, (y) => String(Number(y) + 1)), sem: 1 }) : { ay: `${y0}-${y0 + 1}`, sem: 1 };
+  const key = `${next.ay}/${next.sem}`;
+  const cell = (row: Rating, k: 'set_rating' | 'sef_rating', name: string) => (
+    <input className="input select-sm" inputMode="decimal" key={`${row.id}-${k}-${row[k]}`} defaultValue={row[k] ?? ''} placeholder="—" aria-label={`${name}, AY ${row.academic_year} ${SEM[row.semester]}`}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      onBlur={(e) => { const el = e.currentTarget; const v = el.value.trim(); if (v === String(row[k] ?? '')) return;
+        api.put('/portfolio/jc/ratings', { academic_year: row.academic_year, semester: row.semester, [k]: v }).then(() => dataChanged()).catch((x) => { el.value = String(row[k] ?? ''); toast((x as Error).message, 'error'); }); }} />
+  );
+  return (
+    <form className="jc-ratings" aria-label="Ratings per semester" onSubmit={(e) => {
+      e.preventDefault(); const f = new FormData(e.currentTarget);
+      const ay = String(f.get('ay')).trim().replace(/\s*[–—-]\s*/, '-');
+      if (r.rows.some((x) => x.academic_year === ay && String(x.semester) === f.get('sem'))) { toast('That semester is already in the table. Change its ratings there.', 'error'); return; }
+      const form = e.currentTarget;
+      api.put('/portfolio/jc/ratings', { academic_year: ay, semester: f.get('sem'), set_rating: f.get('set'), sef_rating: f.get('sef') })
+        .then(() => { form.reset(); toast('Semester added', 'ok'); dataChanged(); }).catch((x) => toast((x as Error).message, 'error'));
+    }}>
+      <table>
+        <caption>Ratings per semester <span className="faint">on the 100-point scale. A blank rating is left out of the average.</span></caption>
+        <colgroup><col style={{ width: 150 }} /><col style={{ width: 170 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 130 }} /></colgroup>
+        <thead><tr><th>Academic year</th><th>Semester</th><th>Student (SET)</th><th>Supervisor (SEF)</th><th aria-label="Actions" /></tr></thead>
+        <tbody>
+          {r.rows.map((row) => (
+            <tr key={row.id}><td>{row.academic_year}</td><td>{SEM[row.semester]}</td><td>{cell(row, 'set_rating', 'Student rating')}</td><td>{cell(row, 'sef_rating', 'Supervisor rating')}</td>
+              <td><button type="button" className="icon-btn sm" aria-label={`Remove AY ${row.academic_year} ${SEM[row.semester]}`} onClick={() => onCall(() => api.del(`/portfolio/jc/ratings/${row.id}`), 'Semester removed')}><Icon name="close" /></button></td></tr>
+          ))}
+          <tr key={key} className="add">
+            <td><input name="ay" className="input select-sm" defaultValue={next.ay} aria-label="Academic year" maxLength={12} required /></td>
+            <td><select name="sem" className="select select-sm" defaultValue={next.sem} aria-label="Semester">{[1, 2, 3].map((n) => <option key={n} value={n}>{SEM[n]}</option>)}</select></td>
+            <td><input name="set" className="input select-sm" inputMode="decimal" placeholder="e.g. 92.5" aria-label="New student rating" /></td>
+            <td><input name="sef" className="input select-sm" inputMode="decimal" placeholder="e.g. 95" aria-label="New supervisor rating" /></td>
+            <td><button className="btn btn-sm"><Icon name="plus" />Add</button></td>
+          </tr>
+        </tbody>
+        {r.rows.length > 0 && <tfoot><tr><th colSpan={2}>Average</th>
+          <td><b>{r.set_average == null ? '—' : pts(r.set_average)}</b>{r.set_average != null && <span className="faint"> = {pts(Math.round(r.set_average * 36) / 100)} of 36 pts</span>}</td>
+          <td><b>{r.sef_average == null ? '—' : pts(r.sef_average)}</b>{r.sef_average != null && <span className="faint"> = {pts(Math.round(r.sef_average * 24) / 100)} of 24 pts</span>}</td><td /></tr></tfoot>}
+      </table>
+    </form>
   );
 }
 
@@ -477,13 +531,14 @@ function DocBox({ status, label, onSet }: { status: DocStatus; label: string; on
 }
 
 /** Under a requirement: its required documents, the records claimed under it with their document statuses and points, suggestions, and a claim without a record. */
-function ClaimsDetail({ ind, onCall, onDoc, openRecord }: { ind: Indicator; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onDoc: (c: Claim, d: Doc, s: DocStatus) => void; openRecord: (type: string, id: number) => void }) {
+function ClaimsDetail({ ind, rated, onCall, onDoc, openRecord }: { ind: Indicator; rated?: number | null; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onDoc: (c: Claim, d: Doc, s: DocStatus) => void; openRecord: (type: string, id: number) => void }) {
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState(''); const [qty, setQty] = useState(''); const [planned, setPlanned] = useState(false);
   const has = ind.claims.length > 0;
   const qtyLabel = ind.unit === 'hour' ? 'Hours' : ind.unit === 'year' ? 'Years' : ind.unit === 'rating' ? 'Rating' : 'Count';
   return (
     <div className="jc-claims">
+      {rated != null && <div className="faint" style={{ fontSize: 13 }}>Points come from the ratings per semester above (average {pts(rated)}). Records claimed here only track their documents.</div>}
       <div className="jc-req-wrap"><span className="label">Required documents</span><ol className="jc-req">{ind.evidence.map((e) => <li key={e}>{e}</li>)}</ol></div>
       {has ? (
         <div className="jc-scroll">

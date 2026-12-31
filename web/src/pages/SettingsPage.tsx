@@ -65,13 +65,16 @@ function Workspace() {
         <header className="panel-head"><span className="code">NTF</span><h2>Notifications</h2></header>
         <div className="panel-body stack">
           <label className="checkline"><input type="checkbox" className="check" checked={prefs.notify_desktop !== false}
-            onChange={async (e) => { if (await updatePrefs({ notify_desktop: e.target.checked })) toast(e.target.checked ? 'Windows notifications turned on' : 'Windows notifications turned off', 'ok'); }} />
-            Windows notifications while SYNCHRONIA is in the background</label>
+            onChange={async (e) => { if (await updatePrefs({ notify_desktop: e.target.checked })) toast(e.target.checked ? 'Timer notifications turned on' : 'Timer notifications turned off', 'ok'); }} />
+            System Timer notifications while SYNCHRONIA is in the background</label>
+          <label className="checkline"><input type="checkbox" className="check" checked={prefs.notify_deadlines !== false}
+            onChange={async (e) => { if (await updatePrefs({ notify_deadlines: e.target.checked })) toast(e.target.checked ? 'Deadline alerts turned on' : 'Deadline alerts turned off', 'ok'); }} />
+            Deadline alerts 7 days before, 1 day before and on the day (while SYNCHRONIA is open or minimized)</label>
           <label className="checkline"><input type="checkbox" className="check" checked={prefs.notify_sound !== false}
             onChange={async (e) => { if (await updatePrefs({ notify_sound: e.target.checked })) toast(e.target.checked ? 'Timer sounds turned on' : 'Timer sounds turned off', 'ok'); }} />
             Sounds for System Timer warnings and “system down”</label>
           <AlarmSound />
-          <p className="faint" style={{ margin: 0, fontSize: 13 }}>These cover the System Timer: warnings at 5 and 1 minute, “system down” when time runs out, and “recharge complete”. Alerts inside SYNCHRONIA (the warning strip and the system-down pop-up) always show. The timer page’s own Sound button still mutes a single session.</p>
+          <p className="faint" style={{ margin: 0, fontSize: 13 }}>Deadline alerts cover tasks, research deadlines, licence renewals and school-calendar deadlines. The timer’s own alerts are: warnings at 5 and 1 minute, “system down” when time runs out, and “recharge complete”. Alerts inside SYNCHRONIA (the warning strip and the system-down pop-up) always show. The timer page’s own Sound button still mutes a single session.</p>
         </div>
       </section>
       <section className="panel">

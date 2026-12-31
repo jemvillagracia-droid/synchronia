@@ -214,3 +214,52 @@ test('a credentials tracker workbook imports as records, claims, document status
   assert.equal(ind(c, 'III.B.1.5.1').claims.find((x) => x.title === 'Study Habits and Wellbeing').docs[3].status, 'pending');
   await assert.rejects(() => imp.previewTracker(db, uid, Buffer.from('not a workbook')), /not an Excel workbook/);
 });
+
+test('KRA I ratings per semester: averaged into points, checked, exported, kept in saved cycles and reset only if chosen', async () => {
+  const u2 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('r@x.local', '!')").run().lastInsertRowid);
+  db.prepare('INSERT OR IGNORE INTO user_profiles (user_id) VALUES (?)').run(u2);
+  // Without the table, several claimed ratings are averaged, not added together.
+  jc.addClaim(db, u2, { indicator: 'I.A.1', type: 'note', note: 'first', quantity: 80 });
+  jc.addClaim(db, u2, { indicator: 'I.A.1', type: 'note', note: 'second', quantity: 100 });
+  assert.equal(ind(jc.checklist(db, u2), 'I.A.1').estimated, 32.4);
+  jc.saveRating(db, u2, { academic_year: '2024 – 2025', semester: 2, set_rating: '95', sef_rating: '' });
+  jc.saveRating(db, u2, { academic_year: '2024-2025', semester: 1, set_rating: 85, sef_rating: 90 });
+  let c = jc.checklist(db, u2);
+  assert.deepEqual(c.ratings.rows.map((r) => [r.academic_year, r.semester, r.set_rating, r.sef_rating]), [['2024-2025', 1, 85, 90], ['2024-2025', 2, 95, null]]);
+  assert.equal(c.ratings.set_average, 90); assert.equal(c.ratings.sef_average, 90, 'a blank rating is not a zero');
+  assert.equal(ind(c, 'I.A.1').estimated, 32.4); assert.equal(ind(c, 'I.A.2').estimated, 21.6);
+  // One cell at a time: the other rating stays.
+  jc.saveRating(db, u2, { academic_year: '2024-2025', semester: 2, sef_rating: 100 });
+  assert.deepEqual(jc.ratings(db, u2).rows[1].set_rating, 95); assert.equal(jc.ratings(db, u2).sef_average, 95);
+  for (const bad of [{ academic_year: '2024-2026', semester: 1, set_rating: 90 }, { academic_year: '2024', semester: 1, set_rating: 90 }, { academic_year: '2025-2026', semester: 4, set_rating: 90 },
+    { academic_year: '2025-2026', semester: 1, set_rating: 101 }, { academic_year: '2025-2026', semester: 1, set_rating: 'x' }, { academic_year: '2025-2026', semester: 1 }]) assert.throws(() => jc.saveRating(db, u2, bad), { status: 422 });
+  const x = await jc.exportSimple(db, u2, { format: 'xlsx' });
+  const wb = new ExcelJS.Workbook(); await wb.xlsx.readFile(path.join(tmp, 'exports', 'reports', x.file_name));
+  let text = ''; wb.worksheets[0].eachRow((r) => { text += JSON.stringify(r.values); });
+  assert.match(text, /Average 90 \(AY 2024-2025 1st Semester: 85, AY 2024-2025 2nd Semester: 95\)/);
+  const a = jc.saveCycle(db, u2, { label: 'One', next_label: 'Two', reset: { ticks: true } });
+  assert.equal(jc.ratings(db, u2).rows.length, 2, 'kept unless chosen');
+  jc.saveCycle(db, u2, { label: 'Two', next_label: 'Three', reset: { ratings: true } });
+  assert.equal(jc.ratings(db, u2).rows.length, 0);
+  assert.equal(jc.getCycle(db, u2, a.saved_id).full.ratings.set_average, 90, 'the saved cycle keeps them');
+  jc.saveRating(db, u2, { academic_year: '2025-2026', semester: 1, set_rating: 88 });
+  const id = jc.ratings(db, u2).rows[0].id;
+  assert.throws(() => jc.removeRating(db, uid, id), { status: 404 }, 'another user cannot remove it');
+  assert.equal(jc.removeRating(db, u2, id).rows.length, 0);
+});
+
+test('deadline alerts: once each at 7 days, 1 day and the day; a moved date starts again; done tasks stay quiet', async () => {
+  const { dueAlerts } = await import('../src/calendar/service.js');
+  const u3 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('d@x.local', '!')").run().lastInsertRowid);
+  const t = (title, due, status = 'open') => Number(db.prepare('INSERT INTO tasks (user_id, title, due_date, status) VALUES (?, ?, ?, ?)').run(u3, title, due, status).lastInsertRowid);
+  const id = t('Submit report', '2027-03-10'); t('Finished', '2027-03-10', 'done'); t('Far', '2027-04-30');
+  const at = (d) => dueAlerts(db, u3, d).items.map((i) => `${i.title}: ${i.when}`);
+  assert.deepEqual(at('2027-03-02'), []);
+  assert.deepEqual(at('2027-03-05'), ['Submit report: Due in 5 days'], 'opened late: the 7-day alert still comes');
+  assert.deepEqual(at('2027-03-06'), []);
+  assert.deepEqual(at('2027-03-09'), ['Submit report: Due tomorrow']);
+  assert.deepEqual(at('2027-03-10'), ['Submit report: Due today']);
+  assert.deepEqual(at('2027-03-10'), []); assert.deepEqual(at('2027-03-11'), []);
+  db.prepare("UPDATE tasks SET due_date = '2027-03-18' WHERE id = ?").run(id);
+  assert.deepEqual(at('2027-03-11'), ['Submit report: Due in 7 days']);
+});

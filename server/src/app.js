@@ -11,6 +11,7 @@ import { cvRouter, imageRouter } from './cv/routes.js';
 import { intelligenceRouter } from './intelligence/routes.js';
 import { knowledgeRouter } from './knowledge/routes.js';
 import { calendarRouter } from './calendar/routes.js';
+import { dueAlerts } from './calendar/service.js';
 import { portfolioImportRouter } from './portfolio/routes.js';
 import { googleCallbackRouter, integrationsRouter } from './integrations/routes.js';
 import { moodboardRouter } from './moodboards.js';
@@ -78,6 +79,8 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
   api.get('/nexus', (req, res) => res.json(nexus(db, req.user.id)));
   api.get('/portfolio/summary', (req, res) => res.json(portfolioSummary(db, req.user.id)));
   api.get('/notifications', (req, res) => res.json(notifications(db, req.user.id)));
+  // Deadlines not yet announced as a Windows alert (marked as shown by this call).
+  api.post('/deadline-alerts', (req, res) => res.json(dueAlerts(db, req.user.id)));
   api.get('/search', (req, res) => res.json(search(db, req.user.id, req.query.q, req.query.limit, typeof req.query.module === 'string' ? req.query.module : null)));
   api.post('/capture', (req, res) => res.status(201).json(capture(db, req.user.id, req.body)));
 
@@ -130,6 +133,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       sidebar_collapsed: !!p.sidebar_collapsed,
       reduce_motion: !!p.reduce_motion,
       notify_desktop: p.notify_desktop !== 0,
+      notify_deadlines: p.notify_deadlines !== 0,
       notify_sound: p.notify_sound !== 0,
       alarm_style: p.alarm_style === 'beep' ? 'beep' : 'battle',
       alarm_volume: Number.isInteger(p.alarm_volume) ? Math.max(0, Math.min(100, p.alarm_volume)) : 70,
@@ -200,7 +204,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       if (!Number.isInteger(v) || v < 0 || v > 100) throw new HttpError(422, 'Volume must be 0 to 100', { alarm_volume: 'A whole number from 0 to 100' });
       sets.push('alarm_volume = ?'); params.push(v);
     }
-    for (const k of ['context_panel_open', 'sidebar_collapsed', 'reduce_motion', 'notify_desktop', 'notify_sound']) {
+    for (const k of ['context_panel_open', 'sidebar_collapsed', 'reduce_motion', 'notify_desktop', 'notify_deadlines', 'notify_sound']) {
       if (k in b) { sets.push(`${k} = ?`); params.push(b[k] ? 1 : 0); if (k === 'reduce_motion') changes.reduce_motion = !!b[k]; }
     }
     if (sets.length) {

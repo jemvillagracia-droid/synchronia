@@ -124,6 +124,28 @@ export function events(db, userId, from, to) {
   return out.sort((a, b) => a.date.localeCompare(b.date) || String(a.time || '99').localeCompare(String(b.time || '99')));
 }
 
+const ALERT_KINDS = new Set(['task', 'deadline', 'research', 'renewal']);
+/**
+ * Deadlines to announce now as Windows alerts, each once per stage: within 7 days, within 1 day, and on the day. One
+ * first seen at 4 days still gets its 7-day alert (saying "in 4 days"). Returned items are marked as shown.
+ */
+export function dueAlerts(db, userId, day) {
+  if (!ISO.test(day || '')) { const d = new Date(); day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  const to = new Date(Date.parse(`${day}T00:00:00Z`) + 7 * 86400e3).toISOString().slice(0, 10);
+  const mark = db.prepare('INSERT OR IGNORE INTO deadline_alerts (user_id, item, due, stage) VALUES (?, ?, ?, ?)');
+  const out = [];
+  for (const e of events(db, userId, day, to)) {
+    if (e.done || !(ALERT_KINDS.has(e.kind) || (e.kind === 'school' && e.school_kind === 'deadline'))) continue;
+    // A multi-day school deadline is due on its last day.
+    const due = e.end_date || e.date;
+    const left = Math.round((Date.parse(`${due}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400e3);
+    if (left < 0 || left > 7) continue;
+    if (!mark.run(userId, `${e.type}:${e.id}:${e.kind === 'deadline' ? e.title.slice(0, 40) : e.kind}`, due, left === 0 ? 0 : left === 1 ? 1 : 7).changes) continue;
+    out.push({ type: e.type, id: e.id, title: e.title, due, days: left, when: left === 0 ? 'Due today' : left === 1 ? 'Due tomorrow' : `Due in ${left} days` });
+  }
+  return { items: out };
+}
+
 export function calendar(db, userId, q = {}) {
   const from = q.from, to = q.to;
   if (!ISO.test(from || '') || !ISO.test(to || '') || to < from) throw new HttpError(422, 'Choose a valid date range (from ≤ to, YYYY-MM-DD)');

@@ -285,7 +285,48 @@ function docsOf(ind, claim) {
 /** Points an indicator contributes for a claimed quantity (ratings are 0–100, scaled to the indicator's weight). */
 const pointsFor = (ind, quantity) => (ind.points == null ? 0 : ind.unit === 'rating' ? (ind.points * Math.min(100, Math.max(0, quantity))) / 100 : ind.points * quantity);
 
+// ── KRA I ratings: SET and SEF per semester; the averages give the points of I.A.1 and I.A.2 ──
+const RATING_OF = { 'I.A.1': 'set_rating', 'I.A.2': 'sef_rating' };
+export const SEMESTERS = { 1: '1st Semester', 2: '2nd Semester', 3: 'Summer' };
+const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
+
+export function ratings(db, userId) {
+  const rows = db.prepare('SELECT id, academic_year, semester, set_rating, sef_rating FROM jc_ratings WHERE user_id = ? ORDER BY academic_year, semester').all(userId);
+  const of = (k) => rows.map((r) => r[k]).filter((v) => v != null);
+  return { rows, set_average: r2(mean(of('set_rating'))), sef_average: r2(mean(of('sef_rating'))), set_count: of('set_rating').length, sef_count: of('sef_rating').length };
+}
+
+/** Adds or updates one semester. A blank rating is kept as "not yet given" and left out of the average. */
+export function saveRating(db, userId, body = {}) {
+  const ay = String(body.academic_year ?? '').trim().replace(/\s*[–—-]\s*/, '-');
+  const m = /^(\d{4})-(\d{4})$/.exec(ay);
+  if (!m || Number(m[2]) !== Number(m[1]) + 1 || Number(m[1]) < 1950 || Number(m[1]) > 2100) throw new HttpError(422, 'Write the academic year as two years in a row, e.g. 2025-2026', { academic_year: 'e.g. 2025-2026' });
+  const semester = Number(body.semester);
+  if (!SEMESTERS[semester]) throw new HttpError(422, 'Choose the semester', { semester: '1st, 2nd or Summer' });
+  const cur = db.prepare('SELECT set_rating, sef_rating FROM jc_ratings WHERE user_id = ? AND academic_year = ? AND semester = ?').get(userId, ay, semester) || {};
+  const val = (k, name) => {
+    if (!(k in body)) return cur[k] ?? null;
+    if (body[k] == null || String(body[k]).trim() === '') return null;
+    const n = Number(body[k]);
+    if (!Number.isFinite(n) || n <= 0 || n > 100) throw new HttpError(422, `Enter the ${name} rating on the 100-point scale (above 0, up to 100)`, { [k]: 'Above 0, up to 100' });
+    return n;
+  };
+  const set = val('set_rating', 'student (SET)'); const sef = val('sef_rating', 'supervisor (SEF)');
+  if (set == null && sef == null) throw new HttpError(422, 'Enter a student or supervisor rating, or remove the semester', { set_rating: 'Enter at least one rating' });
+  db.prepare(`INSERT INTO jc_ratings (user_id, academic_year, semester, set_rating, sef_rating) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (user_id, academic_year, semester) DO UPDATE SET set_rating = excluded.set_rating, sef_rating = excluded.sef_rating`).run(userId, ay, semester, set, sef);
+  return ratings(db, userId);
+}
+
+export function removeRating(db, userId, id) {
+  if (!db.prepare('DELETE FROM jc_ratings WHERE id = ? AND user_id = ?').run(Number(id), userId).changes) throw new HttpError(404, 'That semester is no longer there');
+  return ratings(db, userId);
+}
+
 export function checklist(db, userId) {
+  const rated = ratings(db, userId);
+  const averages = { 'I.A.1': rated.set_average, 'I.A.2': rated.sef_average };
   const claims = db.prepare('SELECT * FROM jc_claims WHERE user_id = ? ORDER BY id').all(userId);
   const byKey = new Map(); // "type:id" → record
   const suggestions = new Map(); // indicator → [{type,id,...}]
@@ -311,7 +352,10 @@ export function checklist(db, userId) {
           claim_id: x.id, quantity: x.quantity, note: x.note, status: x.status, docs: docsOf(ind, x),
           ...(x.entity_type === 'note' ? { type: 'note', id: null, title: x.note || 'Claim without a record', date: null, evidence: 0 } : byKey.get(`${x.entity_type}:${x.entity_id}`) || { type: x.entity_type, id: x.entity_id, title: 'Record no longer in the portfolio', date: null, evidence: 0, missing: true }),
         }));
-        let pts = mine.filter((m) => !m.missing && m.status === 'claimed').reduce((n, m) => n + pointsFor(ind, m.quantity), 0);
+        const counted = mine.filter((m) => !m.missing && m.status === 'claimed');
+        // A rating counts as an average, never a sum: from the semester table when it has ratings, else from the claims.
+        const avg = ind.unit === 'rating' ? averages[ind.code] ?? mean(counted.map((m) => m.quantity)) : null;
+        let pts = ind.unit === 'rating' ? (avg == null ? 0 : pointsFor(ind, avg)) : counted.reduce((n, m) => n + pointsFor(ind, m.quantity), 0);
         projected += mine.filter((m) => m.status === 'planned').reduce((n, m) => n + pointsFor(ind, m.quantity), 0);
         const cap = SUBCAPS.find(([p]) => ind.code.startsWith(p));
         if (cap) { const used = sub.get(cap[0]) || 0; pts = Math.min(pts, Math.max(0, cap[1] - used)); sub.set(cap[0], used + pts); }
@@ -335,7 +379,7 @@ export function checklist(db, userId) {
     .map((d) => ({ claim_id: c.claim_id, indicator: c.ind.code, kra: c.kra, record: c.title, document: d.label, status: d.status, value: pointsFor(c.ind, c.quantity) })))
     .sort((a, b) => (a.status === 'missing' ? 0 : a.status === 'unset' ? 1 : 2) - (b.status === 'missing' ? 0 : b.status === 'unset' ? 1 : 2) || b.value - a.value).slice(0, 40);
   return {
-    source: SOURCE, kras, total: Math.round(total * 100) / 100, projected: Math.round(projected * 100) / 100,
+    source: SOURCE, kras, ratings: rated, total: Math.round(total * 100) / 100, projected: Math.round(projected * 100) / 100,
     counts: {
       claims: earned.length, planned: flat.length - earned.length, with_evidence: earned.filter((c) => c.evidence > 0).length,
       suggestions: kras.reduce((n, k) => n + k.criteria.reduce((m, c) => m + c.indicators.reduce((o, i) => o + i.suggestions.length, 0), 0), 0),
@@ -658,7 +702,12 @@ export async function exportSimple(db, userId, { format = 'xlsx', cycle_id: cycl
   const byCode = new Map(full.kras.flatMap((k) => k.criteria.flatMap((cr) => cr.indicators.map((i) => [i.code, i]))));
   const kraEst = new Map(full.kras.map((k) => [k.code, k.estimated]));
   const pt = (i) => (i.points == null ? 'see guidelines' : `${i.points}${i.unit === 'each' ? '' : i.unit === 'rating' ? ' × rating' : ` / ${i.unit}`}`);
-  const recs = (i) => (byCode.get(i.code)?.claims || []).map((cl) => `${cl.title}${cl.status === 'planned' ? ' (planned)' : ''}`).join('; ');
+  const rated = (i) => {
+    const k = RATING_OF[i.code]; const rows = (full.ratings?.rows || []).filter((r) => k && r[k] != null);
+    if (!rows.length) return [];
+    return [`Average ${numTxt(k === 'set_rating' ? full.ratings.set_average : full.ratings.sef_average)} (${rows.map((r) => `AY ${r.academic_year} ${SEMESTERS[r.semester]}: ${numTxt(r[k])}`).join(', ')})`];
+  };
+  const recs = (i) => [...rated(i), ...(byCode.get(i.code)?.claims || []).map((cl) => `${cl.title}${cl.status === 'planned' ? ' (planned)' : ''}`)].join('; ');
   const est = (i) => { const v = byCode.get(i.code)?.estimated || 0; return v ? numTxt(v) : ''; };
   const docsTxt = (i) => (i.na ? 'Not applicable' : i.docs.map((d) => `${d.done ? '☑' : '☐'} ${d.short}`).join('   '));
   const line = `${cycleName} · ${c.counts.done} of ${c.counts.total} applicable requirements ready${c.counts.na ? ` (${c.counts.na} not applicable)` : ''} · ${c.counts.docs_done} of ${c.counts.docs_total} documents · estimated ${numTxt(full.total)} of 400 points${full.projected ? ` (+${numTxt(full.projected)} planned)` : ''}`;
@@ -709,7 +758,7 @@ export async function exportSimple(db, userId, { format = 'xlsx', cycle_id: cycl
 }
 
 // ── Cycles: save the whole tracker as it stands, then reset what the next cycle needs fresh ──
-const RESET_KEYS = ['ticks', 'notes', 'na', 'claim_docs', 'claims'];
+const RESET_KEYS = ['ticks', 'notes', 'na', 'claim_docs', 'claims', 'ratings'];
 const cleanLabel = (v, what) => {
   const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!s) throw new HttpError(422, `Give the ${what} a name`);
@@ -720,7 +769,7 @@ function currentCycle(db, userId) {
   if (r) return r;
   // Before any cycle is saved, the current one is named after the year and starts with the first tick or claim.
   const first = db.prepare(`SELECT MIN(t) t FROM (SELECT MIN(updated_at) t FROM jc_checklist WHERE user_id = ?
-    UNION ALL SELECT MIN(created_at) FROM jc_claims WHERE user_id = ?)`).get(userId, userId).t;
+    UNION ALL SELECT MIN(created_at) FROM jc_claims WHERE user_id = ? UNION ALL SELECT MIN(created_at) FROM jc_ratings WHERE user_id = ?)`).get(userId, userId, userId).t;
   return { label: `Cycle ${new Date().getFullYear()}`, started_at: first ? String(first).slice(0, 10) : null };
 }
 function summaryOf(simple, full) {
@@ -751,7 +800,8 @@ export function renameCurrentCycle(db, userId, body = {}) {
 /**
  * Saves the current cycle (a full copy of the tracker) and starts the next one. `reset` chooses what the new cycle
  * starts without: ticks (requirement and document ticks), notes, na (not-applicable marks), claim_docs (the document
- * statuses of claimed records) and claims (the claimed records themselves; the portfolio records stay).
+ * statuses of claimed records), claims (the claimed records themselves; the portfolio records stay) and ratings
+ * (the SET and SEF ratings per semester).
  */
 export function saveCycle(db, userId, body = {}) {
   const cur = currentCycle(db, userId);
@@ -771,6 +821,7 @@ export function saveCycle(db, userId, body = {}) {
     db.prepare('DELETE FROM jc_checklist WHERE user_id = ? AND done = 0 AND na = 0 AND docs_json IS NULL AND note IS NULL').run(userId);
     if (reset.claims) db.prepare('DELETE FROM jc_claims WHERE user_id = ?').run(userId);
     else if (reset.claim_docs) db.prepare('UPDATE jc_claims SET docs_json = NULL WHERE user_id = ?').run(userId);
+    if (reset.ratings) db.prepare('DELETE FROM jc_ratings WHERE user_id = ?').run(userId);
     db.prepare(`INSERT INTO jc_cycle_current (user_id, label, started_at) VALUES (?, ?, ?)
       ON CONFLICT (user_id) DO UPDATE SET label = excluded.label, started_at = excluded.started_at`).run(userId, next, today);
     return { saved_id: Number(id), ...cycles(db, userId) };

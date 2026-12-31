@@ -3108,3 +3108,15 @@ html[data-theme='ultima'] :is(.jc-dot, .jc-docbar, .jc-box) { filter: grayscale(
 .tmr-controls .input.select-sm { height: 36px; }
 /* Every panel header is one height, with or without a button in it. */
 .panel-head { box-sizing: border-box; min-height: 40px; }
+
+/* Credentials Tracker, KRA I: ratings per semester. */
+.jc-ratings { padding: var(--s-3) 0; overflow-x: auto; }
+.jc-ratings table { border-collapse: collapse; table-layout: fixed; width: 750px; }
+.jc-ratings caption { text-align: left; font-weight: 600; padding-bottom: 8px; }
+.jc-ratings caption .faint { font-weight: 400; font-size: 13px; }
+.jc-ratings :is(th, td) { text-align: left; padding: 5px 10px 5px 0; border: 0; border-bottom: 1px solid var(--line); vertical-align: middle; font-size: 13.5px; height: 38px; box-sizing: border-box; background: none; }
+.jc-ratings thead th { font-family: var(--font-cond); font-size: 12px; letter-spacing: .06em; color: var(--text-2); height: 28px; }
+.jc-ratings :is(.input, .select) { width: 100%; }
+.jc-ratings tfoot :is(th, td) { border-bottom: 0; white-space: nowrap; }
+/* Ultima: the sidebar marker never fades through orange while the theme loads. */
+html[data-theme='ultima'] .nav .nav-item { transition: none; }

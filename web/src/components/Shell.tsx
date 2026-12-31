@@ -289,6 +289,17 @@ export function Shell({ children }: { children: ReactNode }) {
   // Settings › Appearance: turn off non-essential motion.
   useEffect(() => { document.documentElement.dataset.motion = prefs?.reduce_motion ? 'reduced' : 'normal'; }, [prefs?.reduce_motion]);
   useEffect(() => { prepareAlarm(); }, []);
+  // Windows alerts for deadlines (7 days, 1 day and the day itself) while SYNCHRONIA is open, even behind other windows.
+  useEffect(() => {
+    if (!prefs || prefs.notify_deadlines === false || !desktop?.notify) return undefined;
+    const check = () => api.post<{ items: { title: string; when: string }[] }>('/deadline-alerts', {}).then(({ items }) => {
+      if (items.length > 3) void desktop?.notify?.(`${items.length} deadlines coming up`, items.slice(0, 5).map((i) => `${i.when}: ${i.title}`).join('\n') + (items.length > 5 ? `\n…and ${items.length - 5} more` : ''));
+      else for (const i of items) void desktop?.notify?.(i.when, i.title);
+    }).catch(() => {});
+    const first = window.setTimeout(check, 4000);
+    const every = window.setInterval(check, 10 * 60_000);
+    return () => { clearTimeout(first); clearInterval(every); };
+  }, [prefs?.notify_deadlines, !!prefs]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prefs) setNotificationPrefs({ desktop: prefs.notify_desktop !== false, sound: prefs.notify_sound !== false, alarm: prefs.alarm_style || 'battle', volume: prefs.alarm_volume ?? 70 }); }, [prefs?.notify_desktop, prefs?.notify_sound, prefs?.alarm_style, prefs?.alarm_volume]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (prefs) applyTheme(prefs.theme); }, [prefs?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
 
