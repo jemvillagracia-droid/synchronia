@@ -36,9 +36,13 @@ export function applyTheme(theme: string | undefined) {
   const wanted = theme && RETIRED[theme] ? RETIRED[theme] : theme;
   const t = THEMES.some((x) => x.key === wanted) ? wanted! : 'violet';
   const root = document.documentElement;
+  // Colours switch at once: without this, buttons fade through the old theme's colours.
+  root.dataset.themeSwitch = '1';
   if (t === 'violet') delete root.dataset.theme; else root.dataset.theme = t;
   // Light-surface themes share the light adjustments (command deck, calendar, timer).
   if (THEMES.find((x) => x.key === t)?.tone === 'light') root.dataset.tone = 'light'; else delete root.dataset.tone;
+  void document.body?.offsetHeight; // apply the new colours before fades are allowed again
+  delete root.dataset.themeSwitch;
   try { localStorage.setItem(KEY, t); } catch { /* storage unavailable: the saved preference still applies */ }
 }
 export function applyRememberedTheme() { try { applyTheme(localStorage.getItem(KEY) || 'violet'); } catch { /* ignore */ } }

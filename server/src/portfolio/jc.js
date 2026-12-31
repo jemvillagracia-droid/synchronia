@@ -287,14 +287,17 @@ const pointsFor = (ind, quantity) => (ind.points == null ? 0 : ind.unit === 'rat
 
 // ── KRA I ratings: SET and SEF per semester; the averages give the points of I.A.1 and I.A.2 ──
 const RATING_OF = { 'I.A.1': 'set_rating', 'I.A.2': 'sef_rating' };
-export const SEMESTERS = { 1: '1st Semester', 2: '2nd Semester', 3: 'Summer' };
+export const SEMESTERS = { 1: '1st Semester', 2: '2nd Semester', 3: '3rd Term' };
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 const r2 = (n) => (n == null ? null : Math.round(n * 100) / 100);
 
 export function ratings(db, userId) {
   const rows = db.prepare('SELECT id, academic_year, semester, set_rating, sef_rating FROM jc_ratings WHERE user_id = ? ORDER BY academic_year, semester').all(userId);
   const of = (k) => rows.map((r) => r[k]).filter((v) => v != null);
-  return { rows, set_average: r2(mean(of('set_rating'))), sef_average: r2(mean(of('sef_rating'))), set_count: of('set_rating').length, sef_count: of('sef_rating').length };
+  const divideBy = db.prepare('SELECT jc_rating_terms n FROM user_profiles WHERE user_id = ?').get(userId)?.n || null;
+  // Section 9: total ÷ 6 semesters (9 terms if trimestral). Section 10: semesters on approved leave are left out.
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / Math.max(a.length, divideBy || 0) : null);
+  return { rows, divide_by: divideBy, set_average: r2(avg(of('set_rating'))), sef_average: r2(avg(of('sef_rating'))), set_count: of('set_rating').length, sef_count: of('sef_rating').length };
 }
 
 /** Adds or updates one semester. A blank rating is kept as "not yet given" and left out of the average. */
@@ -303,7 +306,7 @@ export function saveRating(db, userId, body = {}) {
   const m = /^(\d{4})-(\d{4})$/.exec(ay);
   if (!m || Number(m[2]) !== Number(m[1]) + 1 || Number(m[1]) < 1950 || Number(m[1]) > 2100) throw new HttpError(422, 'Write the academic year as two years in a row, e.g. 2025-2026', { academic_year: 'e.g. 2025-2026' });
   const semester = Number(body.semester);
-  if (!SEMESTERS[semester]) throw new HttpError(422, 'Choose the semester', { semester: '1st, 2nd or Summer' });
+  if (!SEMESTERS[semester]) throw new HttpError(422, 'Choose the semester', { semester: '1st, 2nd or 3rd' });
   const cur = db.prepare('SELECT set_rating, sef_rating FROM jc_ratings WHERE user_id = ? AND academic_year = ? AND semester = ?').get(userId, ay, semester) || {};
   const val = (k, name) => {
     if (!(k in body)) return cur[k] ?? null;
@@ -316,6 +319,13 @@ export function saveRating(db, userId, body = {}) {
   if (set == null && sef == null) throw new HttpError(422, 'Enter a student or supervisor rating, or remove the semester', { set_rating: 'Enter at least one rating' });
   db.prepare(`INSERT INTO jc_ratings (user_id, academic_year, semester, set_rating, sef_rating) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT (user_id, academic_year, semester) DO UPDATE SET set_rating = excluded.set_rating, sef_rating = excluded.sef_rating`).run(userId, ay, semester, set, sef);
+  return ratings(db, userId);
+}
+
+export function setRatingDivisor(db, userId, body = {}) {
+  const n = body.divide_by == null || body.divide_by === '' ? null : Number(body.divide_by);
+  if (![null, 6, 9].includes(n)) throw new HttpError(422, 'Divide by the semesters with ratings, 6 semesters or 9 terms', { divide_by: 'Blank, 6 or 9' });
+  db.prepare('UPDATE user_profiles SET jc_rating_terms = ? WHERE user_id = ?').run(n, userId);
   return ratings(db, userId);
 }
 
@@ -465,7 +475,7 @@ const claimPts = (ind, cl) => (ind.points == null ? 0 : ind.unit === 'rating' ? 
 export async function exportChecklist(db, userId, { format = 'docx' } = {}, { pdfRenderer } = {}) {
   if (!['docx', 'pdf', 'xlsx'].includes(format)) throw new HttpError(422, 'Choose Word, PDF or Excel');
   const c = checklist(db, userId);
-  if (!c.counts.claims && !c.counts.planned) throw new HttpError(422, 'Claim at least one record in the Credentials Tracker first.');
+  if (!c.counts.claims && !c.counts.planned) throw new HttpError(422, 'Claim at least one record in the tracker first.');
   const prof = db.prepare('SELECT full_name, current_position, current_institution FROM professional_profiles WHERE user_id = ?').get(userId) || {};
   const today = new Date().toISOString().slice(0, 10);
   const claimed = (k) => k.criteria.flatMap((cr) => cr.indicators.filter((i) => i.claims.length).map((i) => ({ cr, i })));

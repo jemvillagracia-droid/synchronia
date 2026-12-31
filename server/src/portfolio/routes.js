@@ -22,6 +22,7 @@ export function portfolioImportRouter(db, { pdfRenderer } = {}) {
   r.get('/jc/simple', (req, res) => res.json(jc.simpleChecklist(db, u(req))));
   r.put('/jc/simple/:code', (req, res) => res.json(jc.setSimple(db, u(req), req.params.code, req.body || {})));
   r.post('/jc/simple/export', async (req, res) => res.status(201).json(await jc.exportSimple(db, u(req), req.body || {}, { pdfRenderer })));
+  r.put('/jc/ratings/divisor', (req, res) => res.json(jc.setRatingDivisor(db, u(req), req.body || {})));
   r.put('/jc/ratings', (req, res) => res.json(jc.saveRating(db, u(req), req.body || {})));
   r.delete('/jc/ratings/:id', (req, res) => res.json(jc.removeRating(db, u(req), req.params.id)));
   r.get('/jc/cycles', (req, res) => res.json(jc.cycles(db, u(req))));

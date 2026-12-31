@@ -231,6 +231,10 @@ test('KRA I ratings per semester: averaged into points, checked, exported, kept 
   // One cell at a time: the other rating stays.
   jc.saveRating(db, u2, { academic_year: '2024-2025', semester: 2, sef_rating: 100 });
   assert.deepEqual(jc.ratings(db, u2).rows[1].set_rating, 95); assert.equal(jc.ratings(db, u2).sef_average, 95);
+  // Newly appointed (Section 10.1a): the divisor stays at six semesters.
+  jc.setRatingDivisor(db, u2, { divide_by: 6 }); assert.equal(jc.ratings(db, u2).set_average, 30);
+  assert.throws(() => jc.setRatingDivisor(db, u2, { divide_by: 5 }), { status: 422 });
+  jc.setRatingDivisor(db, u2, { divide_by: null }); assert.equal(jc.ratings(db, u2).set_average, 90);
   for (const bad of [{ academic_year: '2024-2026', semester: 1, set_rating: 90 }, { academic_year: '2024', semester: 1, set_rating: 90 }, { academic_year: '2025-2026', semester: 4, set_rating: 90 },
     { academic_year: '2025-2026', semester: 1, set_rating: 101 }, { academic_year: '2025-2026', semester: 1, set_rating: 'x' }, { academic_year: '2025-2026', semester: 1 }]) assert.throws(() => jc.saveRating(db, u2, bad), { status: 422 });
   const x = await jc.exportSimple(db, u2, { format: 'xlsx' });
@@ -246,6 +250,15 @@ test('KRA I ratings per semester: averaged into points, checked, exported, kept 
   const id = jc.ratings(db, u2).rows[0].id;
   assert.throws(() => jc.removeRating(db, uid, id), { status: 404 }, 'another user cannot remove it');
   assert.equal(jc.removeRating(db, u2, id).rows.length, 0);
+});
+
+test('ratings follow the circular’s own worked example (Section 9): 90.50 → 32.58 and 92 → 22.08', () => {
+  const u4 = Number(db.prepare("INSERT INTO users (email, password_hash) VALUES ('w@x.local', '!')").run().lastInsertRowid);
+  db.prepare('INSERT OR IGNORE INTO user_profiles (user_id) VALUES (?)').run(u4);
+  [[95, 90], [89, 92], [88, 94], [92, 90], [94, 91], [85, 95]].forEach(([set, sef], n) => jc.saveRating(db, u4, { academic_year: `${2023 + (n >> 1)}-${2024 + (n >> 1)}`, semester: (n % 2) + 1, set_rating: set, sef_rating: sef }));
+  const c = jc.checklist(db, u4);
+  assert.deepEqual([c.ratings.set_average, ind(c, 'I.A.1').estimated, c.ratings.sef_average, ind(c, 'I.A.2').estimated], [90.5, 32.58, 92, 22.08]);
+  assert.equal(c.kras[0].criteria[0].estimated, 54.66);
 });
 
 test('deadline alerts: once each at 7 days, 1 day and the day; a moved date starts again; done tasks stay quiet', async () => {

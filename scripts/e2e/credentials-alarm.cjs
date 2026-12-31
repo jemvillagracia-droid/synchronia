@@ -35,7 +35,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Administrative Operations no longer exists', /not found/i.test(await w.locator('main').innerText()));
 
   // Credentials checklist: import, claim, document status, export
-  await w.getByRole('link', { name: 'Credentials Tracker' }).click(); await w.waitForSelector('.jc-one');
+  await w.getByRole('link', { name: 'DBM-CHED Joint Circular (JC) No. 03, s. 2022' }).click(); await w.waitForSelector('.jc-one');
   const total = (await api('GET', '/portfolio/jc/simple')).body.counts.total;
   const reqRows = () => w.locator('.jc-one tr[id^="req-"]');
   const req = (code) => w.locator(`.jc-one tr[id="req-${code}"]`);
@@ -43,7 +43,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   ok('Credentials Tracker is its own compartment under Professional Development, with the four KRAs', /\/credentials(\?|$)/.test(w.url()) && await w.locator('.jc-kra-tile').count() === 4);
   ok('It is not repeated inside the Portfolio', !(await w.evaluate(async () => (await (await fetch('/')).text()).includes('portfolio/credentials'))));
   ok('The source is stated once, not repeated', (await w.locator('main').innerText()).split('Source: DBM-CHED').length === 2);
-  ok('The page is named for JC No. 3', /JC No\. 3/i.test(await w.locator('main .crumb').innerText()));
+  ok('The page is named for JC No. 3', /DBM-CHED Joint Circular \(JC\) No\. 03, s\. 2022/i.test(await w.locator('main .crumb').innerText()));
   await reqRows().nth(1).locator('.sc-na').click(); await w.waitForTimeout(700);
   ok('N/A greys a requirement out and leaves it out of the count', await w.locator('.jc-one tr.na').count() === 1 && new RegExp(`of ${total - 1} applicable · 1 N/A`).test(await w.locator('.jc-ready').innerText()), await w.locator('.jc-ready').innerText());
   await w.locator('.seg button', { hasText: /^N\/A$/ }).click(); await w.waitForTimeout(300);

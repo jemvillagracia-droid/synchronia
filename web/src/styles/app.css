@@ -3118,5 +3118,9 @@ html[data-theme='ultima'] :is(.jc-dot, .jc-docbar, .jc-box) { filter: grayscale(
 .jc-ratings thead th { font-family: var(--font-cond); font-size: 12px; letter-spacing: .06em; color: var(--text-2); height: 28px; }
 .jc-ratings :is(.input, .select) { width: 100%; }
 .jc-ratings tfoot :is(th, td) { border-bottom: 0; white-space: nowrap; }
-/* Ultima: the sidebar marker never fades through orange while the theme loads. */
-html[data-theme='ultima'] .nav .nav-item { transition: none; }
+/* While a theme is being applied nothing fades (see lib/themes.ts). */
+html[data-theme-switch], html[data-theme-switch] *, html[data-theme-switch] *::before, html[data-theme-switch] *::after { transition: none !important; }
+.jc-divide { display: flex; align-items: center; gap: 10px; padding-top: 10px; font-size: 13.5px; }
+.jc-divide > span:first-child { white-space: nowrap; }
+.jc-divide .select { width: 230px; flex: none; }
+.jc-divide .faint { max-width: 640px; font-size: 13px; }

@@ -18,7 +18,7 @@ application for a single owner. It works offline; nothing leaves the computer un
 | Research and Extension | Research Development | Projects by stage, milestones, literature review, instruments and validation, ethics, manuscripts and publications |
 | | Extension and Engagement | Extension projects, participants and training hours, with a narrative report for each |
 | Professional Development | Professional Portfolio | Profile, timeline and every credential category, with evidence and verification; PDS Section VII by year |
-| | Credentials Tracker | DBM-CHED JC No. 3 (Enhanced IG JC No. 01, s. 2026, Annex A): one table of every requirement with ticks, documents, claimed records and points, saved in cycles |
+| | DBM-CHED Joint Circular (JC) No. 03, s. 2022 (Credentials Tracker) | DBM-CHED JC No. 3 (Enhanced IG JC No. 01, s. 2026, Annex A): one table of every requirement with ticks, documents, claimed records and points, saved in cycles |
 | | Curriculum Vitae Studio | CVs drawn from the portfolio, including a DBM-CHED reclassification CV in KRA order |
 | Intelligence | Reports and Analytics | Counts and reports traceable to the records they come from |
 | | Knowledge and References | Library of references, Google Drive linking, search everything |

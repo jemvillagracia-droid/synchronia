@@ -27,6 +27,9 @@ async function start() {
   ok('The estimate on both rows and KRA I follows', (await w.locator('[id="req-I.A.1"] td.num').innerText()).trim() === '34.2' && (await w.locator('[id="req-I.A.2"] td.num').innerText()).trim() === '19.2' && /53\.4/.test(await w.locator('.jc-kra-tile').first().innerText()));
   await add('2024-2025', '1', '50', '50');
   ok('A semester cannot be entered twice by accident', await f.locator('tbody tr').count() === 3 && /95/.test(await foot()));
+  await f.getByLabel(/Divide the total by/).selectOption('6'); await w.waitForTimeout(700);
+  ok('Newly appointed: the divisor can stay at 6 semesters', /31\.67 = 11\.4 of 36/.test(await foot()), await foot());
+  await f.getByLabel(/Divide the total by/).selectOption(''); await w.waitForTimeout(700);
   await go('/research'); await go('/credentials');
   const cell = f.getByLabel('Supervisor rating, AY 2024-2025 2nd Semester');
   await cell.fill('140'); await cell.press('Enter'); await w.waitForTimeout(500);

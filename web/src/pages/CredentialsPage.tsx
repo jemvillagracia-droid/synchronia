@@ -18,7 +18,7 @@ interface Criterion { code: string; title: string; max: number; bonus: boolean; 
 interface Kra { code: string; title: string; max: number; estimated: number; criteria: Criterion[] }
 interface Action { claim_id: number; indicator: string; kra: string; record: string; document: string; status: DocStatus; value: number }
 interface Rating { id: number; academic_year: string; semester: 1 | 2 | 3; set_rating: number | null; sef_rating: number | null }
-interface Ratings { rows: Rating[]; set_average: number | null; sef_average: number | null; set_count: number; sef_count: number }
+interface Ratings { rows: Rating[]; set_average: number | null; sef_average: number | null; set_count: number; sef_count: number; divide_by?: 6 | 9 | null }
 interface Checklist {
   ratings?: Ratings;
   source: string; total: number; projected: number; note: string; kras: Kra[]; actions: Action[];
@@ -121,9 +121,9 @@ export function CredentialsPage() {
   const head = (
     <div className="page-head">
       <div>
-        <div className="crumb"><span className="bar" /><span className="label">Professional Development · Credentials Tracker · JC No. 3</span></div>
-        <h1 className="display">Credentials Tracker</h1>
-        <div className="sub">Faculty position reclassification under DBM-CHED Joint Circular No. 3, s. 2022, following its Enhanced Implementing Guidelines (JC No. 01, s. 2026), Annex A. Every requirement is in one table: tick it and its documents, and open it to claim your portfolio records and see the points.</div>
+        <div className="crumb"><span className="bar" /><span className="label">Professional Development · DBM-CHED Joint Circular (JC) No. 03, s. 2022</span></div>
+        <h1 className="display">DBM-CHED Joint Circular (JC) No. 03, s. 2022</h1>
+        <div className="sub">Credentials tracker for faculty position reclassification, following the Enhanced Implementing Guidelines (JC No. 01, s. 2026), Annex A. Every requirement is in one table: tick it and its documents, and open it to claim your portfolio records and see the points.</div>
       </div>
       <div className="actions">
         <input ref={file} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void readTracker(f); }} />
@@ -435,14 +435,13 @@ function SnapshotTable({ v }: { v: SavedCycle }) {
   );
 }
 
-const SEM: Record<number, string> = { 1: '1st Semester', 2: '2nd Semester', 3: 'Summer' };
+const SEM: Record<number, string> = { 1: '1st Semester', 2: '2nd Semester', 3: '3rd Term' };
 /** KRA I, Criterion A: the student (SET) and supervisor (SEF) rating of each semester; their averages give the points. */
 function RatingsTable({ r, onCall }: { r: Ratings; onCall: (fn: () => Promise<unknown>, ok?: string) => Promise<void> }) {
   const { toast } = useApp();
   const last = r.rows[r.rows.length - 1];
-  const now = new Date(); const y0 = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
-  // The next semester after the last one entered, or the current academic year.
-  const next = last ? (last.semester === 1 ? { ay: last.academic_year, sem: 2 } : { ay: last.academic_year.replace(/\d{4}/g, (y) => String(Number(y) + 1)), sem: 1 }) : { ay: `${y0}-${y0 + 1}`, sem: 1 };
+  // The next semester after the last one entered; an empty table starts with the current evaluation period (August 2023).
+  const next = last ? (last.semester === 1 ? { ay: last.academic_year, sem: 2 } : { ay: last.academic_year.replace(/\d{4}/g, (y) => String(Number(y) + 1)), sem: 1 }) : { ay: '2023-2024', sem: 1 };
   const key = `${next.ay}/${next.sem}`;
   const cell = (row: Rating, k: 'set_rating' | 'sef_rating', name: string) => (
     <input className="input select-sm" inputMode="decimal" key={`${row.id}-${k}-${row[k]}`} defaultValue={row[k] ?? ''} placeholder="—" aria-label={`${name}, AY ${row.academic_year} ${SEM[row.semester]}`}
@@ -460,7 +459,7 @@ function RatingsTable({ r, onCall }: { r: Ratings; onCall: (fn: () => Promise<un
         .then(() => { form.reset(); toast('Semester added', 'ok'); dataChanged(); }).catch((x) => toast((x as Error).message, 'error'));
     }}>
       <table>
-        <caption>Ratings per semester <span className="faint">on the 100-point scale. A blank rating is left out of the average.</span></caption>
+        <caption>Ratings per semester <span className="faint">on the 100-point scale</span></caption>
         <colgroup><col style={{ width: 150 }} /><col style={{ width: 170 }} /><col style={{ width: 150 }} /><col style={{ width: 150 }} /><col style={{ width: 130 }} /></colgroup>
         <thead><tr><th>Academic year</th><th>Semester</th><th>Student (SET)</th><th>Supervisor (SEF)</th><th aria-label="Actions" /></tr></thead>
         <tbody>
@@ -480,6 +479,12 @@ function RatingsTable({ r, onCall }: { r: Ratings; onCall: (fn: () => Promise<un
           <td><b>{r.set_average == null ? '—' : pts(r.set_average)}</b>{r.set_average != null && <span className="faint"> = {pts(Math.round(r.set_average * 36) / 100)} of 36 pts</span>}</td>
           <td><b>{r.sef_average == null ? '—' : pts(r.sef_average)}</b>{r.sef_average != null && <span className="faint"> = {pts(Math.round(r.sef_average * 24) / 100)} of 24 pts</span>}</td><td /></tr></tfoot>}
       </table>
+      <label className="jc-divide"><span>Divide the total by</span>
+        <select className="select select-sm" value={r.divide_by ?? ''} onChange={(e) => { const v = e.target.value; void onCall(() => api.put('/portfolio/jc/ratings/divisor', { divide_by: v ? Number(v) : null }), 'Average updated'); }}>
+          <option value="">the semesters with ratings</option><option value="6">6 semesters</option><option value="9">9 terms (trimestral)</option>
+        </select>
+        <span className="faint">The circular averages all 6 semesters (9 terms if trimestral). Newly appointed faculty are always divided by 6. Only semesters on approved study, sabbatical or maternity leave are left out.</span>
+      </label>
     </form>
   );
 }

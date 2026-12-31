@@ -31,7 +31,7 @@ export const NAV: NavGroup[] = [
   ] },
   { label: 'Professional Development', items: [
     { id: 'portfolio', label: 'Professional Portfolio', to: '/portfolio', icon: 'portfolio' },
-    { id: 'credentials', label: 'Credentials Tracker', to: '/credentials', icon: 'clipboard' },
+    { id: 'credentials', label: 'DBM-CHED Joint Circular (JC) No. 03, s. 2022', to: '/credentials', icon: 'clipboard' },
     { id: 'cv', label: 'Curriculum Vitae Studio', to: '/cv', icon: 'cv' },
   ] },
   { label: 'Intelligence', items: [
