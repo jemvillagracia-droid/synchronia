@@ -152,3 +152,19 @@ test('a repeat is stopped by clearing the field, and can be set in Gestalt Insig
   assert.equal((await call('POST', '/capture', { kind: 'task', title: 'No date', repeats: 'monthly' })).status, 422);
   assert.equal((await call('PATCH', `/records/tasks/${t.body.id}`, { repeats: null })).body.repeats, 'none');
 });
+
+test('training hours: your own target, and a year that starts in any month', async () => {
+  const now = new Date(); const ym = (n) => { const d = new Date(now.getFullYear(), now.getMonth() + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+  const cpd = async () => { const n = (await call('GET', '/nexus')).body; return { ...n.command.sync.areas.find((a) => a.key === 'cpd'), pd: n.pd }; };
+  for (const [m, hours] of [[0, 10], [-2, 20], [-3, 100]]) await call('POST', '/records/trainings', { title: `T${m}`, start_date: `${ym(m)}-01`, hours });
+  const start = Number(ym(-2).slice(5));
+  let p = await call('PUT', '/preferences', { training_target: 60, training_year_start: start });
+  if (p.status === 404) p = await call('PATCH', '/preferences', { training_target: 60, training_year_start: start });
+  assert.equal(p.status, 200, JSON.stringify(p.body)); assert.equal(p.body.training_target, 60);
+  const c = await cpd();
+  assert.equal(c.value, 50, 'two months ago to now is 30 of 60; the month before the start is last year');
+  assert.equal(c.pd.year_hours, 30); assert.deepEqual(c.chart.items.map((i) => i.value), [20, 0, 10]);
+  await call('POST', '/records/trainings', { title: 'Year only', start_date: ym(-2).slice(0, 4), hours: 6 });
+  assert.equal((await cpd()).pd.year_hours, 36);
+  for (const bad of [{ training_target: 0 }, { training_target: 'x' }, { training_year_start: 13 }]) assert.ok([404, 422].includes((await call('PUT', '/preferences', bad)).status));
+});

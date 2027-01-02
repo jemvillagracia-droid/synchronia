@@ -13,7 +13,7 @@ export interface Command {
   activity: { days: { date: string; portfolio: number; academic: number; cv: number; other: number }[]; this_week: number; last_week: number; total_30: number };
   workload: { areas: { key: string; label: string; open: number }[]; limits: { caution: number; danger: number } };
   magi: { key: string; name: string; system: string; status: 'ready' | 'review' | 'no_data'; detail: string }[];
-  sync: { overall: number; cpd_target: number; areas: { key: string; label: string; link: string; value: number | null; basis: string;
+  sync: { overall: number; cpd_target: number; cpd_period: string; areas: { key: string; label: string; link: string; value: number | null; basis: string;
     chart?: { title: string; unit: string; summary?: string; items: { label: string; value: number; max: number; note?: string }[] } }[] };
 }
 

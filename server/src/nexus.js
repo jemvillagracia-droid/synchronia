@@ -17,6 +17,17 @@ export const WIDGETS = [
   { id: 'captures', title: 'Captured Notes & Ideas' },
 ];
 
+/** The training year holding `day`, from the user's own start month, with their target hours. */
+function trainingYear(db, userId, day) {
+  const p = db.prepare('SELECT training_target, training_year_start FROM user_profiles WHERE user_id = ?').get(userId) || {};
+  const start = p.training_year_start || 1; const mm = String(start).padStart(2, '0');
+  const y = Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < start ? 1 : 0);
+  return { start, target: p.training_target || 40, label: start === 1 ? String(y) : `${y}–${String(y + 1).slice(2)}`, args: [userId, mm, `${y}-${mm}`, mm, `${y + 1}-${mm}`] };
+}
+// A date with only a year belongs to the training year that starts in it. Takes trainingYear().args after the user.
+const TRAINING_DAY = "(CASE WHEN length(start_date) = 4 THEN start_date || '-' || ? ELSE start_date END)";
+const IN_TRAINING_YEAR = `start_date IS NOT NULL AND ${TRAINING_DAY} >= ? AND ${TRAINING_DAY} < ?`;
+
 /** Default widget order shifts with the user's role, until they customise it. */
 const MODE_PRIORITY = {
   instructor: ['profile', 'deadlines', 'development', 'pd', 'research', 'extension'],
@@ -126,11 +137,11 @@ export function nexus(db, userId) {
   };
 
   // Professional development
-  const year = t.slice(0, 4);
+  const tyPd = trainingYear(db, userId, t); const year = tyPd.label;
   const pdAll = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(hours),0) hours, COALESCE(SUM(cpd_units),0) cpd FROM training_records
                             WHERE user_id = ? AND deleted_at IS NULL`).get(userId);
   const pdYear = db.prepare(`SELECT COUNT(*) n, COALESCE(SUM(hours),0) hours, COALESCE(SUM(cpd_units),0) cpd FROM training_records
-                             WHERE user_id = ? AND deleted_at IS NULL AND substr(COALESCE(start_date,''),1,4) = ?`).get(userId, year);
+                             WHERE user_id = ? AND deleted_at IS NULL AND ${IN_TRAINING_YEAR}`).get(...tyPd.args);
   const pd = {
     total: pdAll.n, hours: pdAll.hours, cpd_units: pdAll.cpd,
     year, year_total: pdYear.n, year_hours: pdYear.hours, year_cpd_units: pdYear.cpd,
@@ -430,9 +441,8 @@ function commandDisplay(db, userId, t) {
   // Synchronization ratio per life area (0-100, null when the area has nothing recorded yet)
   const STAGE = { idea: 10, proposal: 25, approved: 40, data_collection: 55, analysis: 70, writing: 85, completed: 100 };
   const research = rp.filter((r) => r.status !== 'discontinued');
-  const cpdHours = db.prepare(`SELECT COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
-      AND substr(COALESCE(start_date,''),1,4) = ?`).get(userId, t.slice(0, 4)).h;
-  const CPD_TARGET = 40;
+  const ty = trainingYear(db, userId, t); const CPD_TARGET = ty.target; const inYear = ty.start === 1 ? 'this year' : `in ${ty.label}`;
+  const cpdHours = db.prepare(`SELECT COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL AND ${IN_TRAINING_YEAR}`).get(...ty.args).h;
   const pct = (v) => Math.max(0, Math.min(100, Math.round(v)));
   const areasSync = [
     { key: 'research', label: 'Research', link: 'A1',
@@ -446,14 +456,15 @@ function commandDisplay(db, userId, t) {
       basis: extTotal ? `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing of ${extTotal}` : 'No extension activities yet' },
     { key: 'cpd', label: 'Development', link: 'A4',
       value: cpdHours ? pct((cpdHours / CPD_TARGET) * 100) : null,
-      basis: cpdHours ? `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} training hours this year` : `No training hours this year (target ${CPD_TARGET})` },
+      basis: cpdHours ? `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} training hours ${inYear}` : `No training hours ${inYear} (target ${CPD_TARGET})` },
   ];
   // Progress so far, per area: what each synchronization ratio is made of
   const STAGE_LABEL = { idea: 'Idea', proposal: 'Proposal', approved: 'Approved', data_collection: 'Data collection', analysis: 'Analysis', writing: 'Writing', completed: 'Completed' };
   const byStage = Object.fromEntries(Object.keys(STAGE_LABEL).map((k) => [k, rp.filter((r) => r.status === k).length]));
-  const monthsSoFar = Number(t.slice(5, 7));
-  const monthly = db.prepare(`SELECT CAST(substr(start_date,6,2) AS INTEGER) m, COALESCE(SUM(hours),0) h FROM training_records WHERE user_id = ? AND deleted_at IS NULL
-      AND substr(COALESCE(start_date,''),1,4) = ? GROUP BY m`).all(userId, t.slice(0, 4));
+  const monthsSoFar = ((Number(t.slice(5, 7)) - ty.start + 12) % 12) + 1;
+  // A training dated by year only counts from the first month of that training year.
+  const monthly = db.prepare(`SELECT CASE WHEN length(start_date) = 4 THEN ${ty.start} ELSE CAST(substr(start_date,6,2) AS INTEGER) END m, COALESCE(SUM(hours),0) h FROM training_records
+      WHERE user_id = ? AND deleted_at IS NULL AND ${IN_TRAINING_YEAR} GROUP BY 1`).all(...ty.args);
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   let running = 0;
   const charts = {
@@ -463,18 +474,19 @@ function commandDisplay(db, userId, t) {
     ] },
     professional: { title: 'Records evidenced and complete, by portfolio area', unit: 'records', items: pAttention.groups.map((g) => ({ label: g.label, value: g.ok, max: Math.max(1, g.total), note: `${g.ok} of ${g.total}` })) },
     extension: { title: 'Extension activities by status', unit: 'activities', items: ['planned', 'ongoing', 'completed', 'cancelled'].map((k) => ({ label: k[0].toUpperCase() + k.slice(1), value: extN[k] || 0, max: Math.max(1, ext.reduce((a, e) => a + e.n, 0)) })) },
-    cpd: { title: `Training hours this year, month by month (target ${CPD_TARGET})`, unit: 'hours', items: MON.slice(0, monthsSoFar).map((label, i) => {
-      const h = Math.round((monthly.find((m) => m.m === i + 1)?.h || 0) * 10) / 10; running += h;
+    cpd: { title: `Training hours ${inYear}, month by month (target ${CPD_TARGET})`, unit: 'hours', items: Array.from({ length: monthsSoFar }, (_, i) => {
+      const month = ((ty.start - 1 + i) % 12) + 1; const label = MON[month - 1];
+      const h = Math.round((monthly.find((m) => m.m === month)?.h || 0) * 10) / 10; running += h;
       return { label, value: h, max: Math.max(CPD_TARGET / 4, ...monthly.map((m) => m.h)), note: `${h} h · ${Math.round(running * 10) / 10} so far` };
     }) },
   };
   charts.research.summary = `${research.length} project${research.length === 1 ? '' : 's'} · ${done} completed · ${pubs.p || 0} published`;
   charts.professional.summary = `${pAttention.total - pAttention.attention} of ${pAttention.total} records evidenced and complete`;
   charts.extension.summary = `${extN.completed || 0} completed · ${extN.ongoing || 0} ongoing · ${extN.planned || 0} planned`;
-  charts.cpd.summary = `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} hours so far this year`;
+  charts.cpd.summary = `${Math.round(cpdHours * 10) / 10} of ${CPD_TARGET} hours so far ${inYear}`;
   for (const a of areasSync) a.chart = charts[a.key];
   const withData = areasSync.filter((a) => a.value != null);
-  const sync = { overall: withData.length ? pct(withData.reduce((a, x) => a + x.value, 0) / withData.length) : 0, areas: areasSync, cpd_target: CPD_TARGET };
+  const sync = { overall: withData.length ? pct(withData.reduce((a, x) => a + x.value, 0) / withData.length) : 0, areas: areasSync, cpd_target: CPD_TARGET, cpd_period: inYear };
 
   return {
     deadlines: { overdue, due_today: dueToday, due_week: dueWeek, level },

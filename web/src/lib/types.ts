@@ -13,6 +13,8 @@ export interface Preferences {
   notify_desktop?: boolean;
   notify_deadlines?: boolean;
   notify_sound?: boolean;
+  training_target?: number;
+  training_year_start?: number;
   alarm_style?: 'battle' | 'beep';
   alarm_volume?: number;
   theme?: string;

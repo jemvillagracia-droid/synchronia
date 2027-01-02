@@ -77,6 +77,7 @@ function Workspace() {
           <p className="faint" style={{ margin: 0, fontSize: 13 }}>Deadline alerts cover tasks, research deadlines, licence renewals and school-calendar deadlines. The timer’s own alerts are: warnings at 5 and 1 minute, “system down” when time runs out, and “recharge complete”. Alerts inside SYNCHRONIA (the warning strip and the system-down pop-up) always show. The timer page’s own Sound button still mutes a single session.</p>
         </div>
       </section>
+      <TrainingTarget />
       <section className="panel">
         <header className="panel-head"><span className="code">LAY</span><h2>Layout</h2></header>
         <div className="panel-body stack">
@@ -89,6 +90,38 @@ function Workspace() {
         </div>
       </section>
     </div>
+  );
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** The training hours the Central Nexus measures against, and the month that year starts. */
+function TrainingTarget() {
+  const { prefs, updatePrefs, toast } = useApp();
+  const saved = prefs?.training_target ?? 40;
+  const [hours, setHours] = useState(String(saved));
+  useEffect(() => { setHours(String(saved)); }, [saved]);
+  async function saveHours() {
+    const v = Number(hours);
+    if (v === saved) return;
+    if (!(v >= 1 && v <= 2000)) { setHours(String(saved)); toast('Enter 1 to 2,000 hours', 'error'); return; }
+    if (await updatePrefs({ training_target: v })) { dataChanged(); toast(`Training target is now ${v} hours`, 'ok'); } else setHours(String(saved));
+  }
+  const start = prefs?.training_year_start ?? 1;
+  return (
+    <section className="panel">
+      <header className="panel-head"><span className="code">TRN</span><h2>Training hours</h2></header>
+      <div className="panel-body stack">
+        <div className="form-grid">
+          <label className="field"><span className="label">Target hours each year</span>
+            <input className="input" type="number" min={1} max={2000} value={hours} onChange={(e) => setHours(e.target.value)} onBlur={() => void saveHours()} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>
+          <label className="field"><span className="label">The year starts in</span>
+            <select className="select" value={start} onChange={async (e) => { const m = Number(e.target.value); if (await updatePrefs({ training_year_start: m })) { dataChanged(); toast(`Training year now starts in ${MONTHS[m - 1]}`, 'ok'); } }}>
+              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+            </select></label>
+        </div>
+        <p className="faint" style={{ margin: 0, fontSize: 13 }}>Used for the Development score and the training totals on the Central Nexus. Your training records are not changed.</p>
+      </div>
+    </section>
   );
 }
 

@@ -135,6 +135,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       notify_desktop: p.notify_desktop !== 0,
       notify_deadlines: p.notify_deadlines !== 0,
       notify_sound: p.notify_sound !== 0,
+      training_target: p.training_target, training_year_start: p.training_year_start,
       alarm_style: p.alarm_style === 'beep' ? 'beep' : 'battle',
       alarm_volume: Number.isInteger(p.alarm_volume) ? Math.max(0, Math.min(100, p.alarm_volume)) : 70,
       theme: THEMES.includes(p.theme) ? p.theme : RETIRED_THEMES[p.theme] || 'violet',
@@ -203,6 +204,16 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
       const v = Number(b.alarm_volume);
       if (!Number.isInteger(v) || v < 0 || v > 100) throw new HttpError(422, 'Volume must be 0 to 100', { alarm_volume: 'A whole number from 0 to 100' });
       sets.push('alarm_volume = ?'); params.push(v);
+    }
+    if ('training_target' in b) {
+      const v = Number(b.training_target);
+      if (!(v >= 1 && v <= 2000)) throw new HttpError(422, 'Training hours must be 1 to 2,000', { training_target: 'From 1 to 2,000 hours' });
+      sets.push('training_target = ?'); params.push(v); changes.training_target = v;
+    }
+    if ('training_year_start' in b) {
+      const v = Number(b.training_year_start);
+      if (!Number.isInteger(v) || v < 1 || v > 12) throw new HttpError(422, 'Choose a month', { training_year_start: 'A month from 1 to 12' });
+      sets.push('training_year_start = ?'); params.push(v); changes.training_year_start = v;
     }
     for (const k of ['context_panel_open', 'sidebar_collapsed', 'reduce_motion', 'notify_desktop', 'notify_deadlines', 'notify_sound']) {
       if (k in b) { sets.push(`${k} = ?`); params.push(b[k] ? 1 : 0); if (k === 'reduce_motion') changes.reduce_motion = !!b[k]; }
@@ -401,7 +412,7 @@ export function createApp(db, { accessToken, pdfRenderer, dataDir = null, health
     }
     console.error(err);
     noteError(health, _req, err);
-    res.status(500).json({ error: 'Internal error' });
+    res.status(500).json({ error: err.publicMessage || 'Internal error' });
   });
   return app;
 }

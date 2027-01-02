@@ -368,7 +368,7 @@ function SyncReport({ data }: { data: Nexus }) {
       <div className="faint" style={{ fontSize: 12 }}>
         Research: average stage of live projects (idea 10% … completed 100%). Professional: portfolio records with evidence and the
         recommended details. Extension: completed activities count fully and ongoing
-        ones at 60%. Development: training hours this year against {s.cpd_target} hours.
+        ones at 60%. Development: training hours {s.cpd_period} against your target of {s.cpd_target} hours (Settings › Workspace).
       </div>
     </div>
   );
