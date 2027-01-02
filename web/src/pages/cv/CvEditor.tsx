@@ -522,6 +522,7 @@ function Preview({ cv, pdfAvailable }: { cv: CvView; pdfAvailable: boolean }) {
   const [error, setError] = useState('');
   const [pages, setPages] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [attempt, setAttempt] = useState(0);
   const seq = useRef(0);
 
   useEffect(() => {
@@ -542,7 +543,7 @@ function Preview({ cv, pdfAvailable }: { cv: CvView; pdfAvailable: boolean }) {
       } catch (e) { if (my === seq.current) setError((e as Error).message); } finally { if (my === seq.current) setRendering(false); }
     }, 350);
     return () => clearTimeout(t);
-  }, [cv.id, cv.updated_at, mode, pdfAvailable]);
+  }, [cv.id, cv.updated_at, mode, pdfAvailable, attempt]);
 
   return (
     <div className="cv-preview">
@@ -562,7 +563,7 @@ function Preview({ cv, pdfAvailable }: { cv: CvView; pdfAvailable: boolean }) {
         )}
       </div>
       {!pdfAvailable && <div className="alert">PDF preview needs the SYNCHRONIA desktop app.</div>}
-      {error && <div className="alert">{error}</div>}
+      {error && <div className="alert between wrap"><span>{error}</span><button className="btn btn-sm" onClick={() => setAttempt((a) => a + 1)}>Try again</button></div>}
       <div className={`cv-preview-scroll ${rendering ? 'is-rendering' : ''}`}>
         {mode === 'text' ? (
           text ? (

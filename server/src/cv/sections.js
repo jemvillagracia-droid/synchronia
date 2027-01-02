@@ -130,7 +130,7 @@ export const SECTIONS = [
     map: (r) => ({ text: citation(r), title: r.title, sortDate: r.publication_date, missing: [!r.publisher && 'publisher'].filter(Boolean) }) },
   { key: 'presentations', heading: 'Conference Presentations', ats: 'Conference Presentations', source: 'presentations', kind: 'citation',
     map: (r) => {
-      const d = r.presentation_date ? `${r.presentation_date.slice(0, 4)}, ${MONTHS[Number(r.presentation_date.slice(5, 7)) - 1]}` : 'n.d.';
+      const d = r.presentation_date ? [r.presentation_date.slice(0, 4), MONTHS[Number(r.presentation_date.slice(5, 7)) - 1]].filter(Boolean).join(', ') : 'n.d.';
       return {
         text: `${r.authors ? `${r.authors} ` : ''}(${d}). ${r.title} [${human(r.presentation_type)} presentation]. ${join(r.conference, r.location)}.`,
         title: r.title, sortDate: r.presentation_date, missing: [!r.presentation_date && 'presentation_date'].filter(Boolean),

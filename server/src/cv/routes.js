@@ -42,7 +42,10 @@ export function cvRouter(db, { pdfRenderer } = {}) {
     if (pdf && !entry.pdf) {
       if (!pdfRenderer) throw new HttpError(503, 'PDF output is produced by the SYNCHRONIA desktop app.');
       const { html, footerTemplate, title } = renderHtml(model);
-      entry.pdf = await pdfRenderer(html, { footerTemplate, title });
+      try { entry.pdf = await pdfRenderer(html, { footerTemplate, title }); } catch (err) {
+        err.publicMessage = 'The PDF could not be made. Your CV and portfolio are safe. Try again; if it keeps failing, restart SYNCHRONIA.';
+        throw err;
+      }
     }
     if (docx && !entry.docx) entry.docx = await buildDocx(model);
     return { model, ...entry };
