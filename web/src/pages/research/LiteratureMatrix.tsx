@@ -5,6 +5,7 @@ import { useApp } from '../../components/AppContext';
 import { Icon } from '../../components/Icon';
 import { Overlay } from '../../components/Overlay';
 import { exportFile } from '../../lib/research';
+import { ImportReferences } from './ImportReferences';
 import { cleanPaste, copyReferences, loadStyles, setPreferredStyle, type StyleList } from '../../lib/references';
 
 export interface MatrixColumn { key: string; label: string; list?: boolean; custom: boolean; visible: boolean; computed?: boolean }
@@ -83,7 +84,8 @@ export function LiteratureMatrix() {
     <div className="stack">
       <div className="row wrap">
         <button className="btn btn-primary" onClick={() => openNew('literature', { item_type: 'journal_article', ...(year ? { year } : {}) })}><Icon name="plus" />Add reference</button>
-        <input className="input" style={{ width: 'min(300px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, measures, DOI" aria-label="Search literature" />
+        <ImportReferences label="Import" />
+        <input className="input" style={{ flex: '1 1 200px', width: 'auto', maxWidth: 300 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search titles, authors, findings, measures, DOI" aria-label="Search literature" />
         {d && d.themes.length > 0 && <select className="select lm-themesel" style={{ width: 'auto' }} value={theme} title={theme || 'All themes'} onChange={(e) => setTheme(e.target.value)} aria-label="Theme"><option value="">All themes</option>{d.themes.map((t) => <option key={t}>{t}</option>)}</select>}
         {d && d.years.length > 0 && <select className="select" style={{ width: 'auto' }} value={year} onChange={(e) => setYear(e.target.value)} aria-label="Year published"><option value="">All years</option>{d.years.map((y) => <option key={y}>{y}</option>)}</select>}
         <span style={{ flex: 1 }} />

@@ -23,7 +23,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   await api('PUT', '/profile', { full_name: 'Maria Santos', current_position: 'Assistant Professor III' });
   await api('POST', '/records/research_projects', { title: 'Readiness study', status: 'writing' });
   await api('POST', '/records/research_projects', { title: 'Wellbeing survey', status: 'proposal' });
-  await api('POST', '/records/trainings', { title: 'OBE Workshop', start_date: d(-20), hours: 20 });
+  await api('POST', '/records/trainings', { title: 'OBE Workshop', start_date: d(0), hours: 20 });
   await api('POST', '/records/extension_projects', { title: 'Science camp', status: 'completed', start_date: d(-30) });
   await api('POST', '/records/tasks', { title: 'Submit grades', due_date: d(-1), module: 'teaching' });
   n = (await api('GET', '/nexus')).body.command;

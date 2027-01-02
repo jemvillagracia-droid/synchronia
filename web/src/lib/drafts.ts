@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react';
 
 export interface Draft<T = Record<string, any>> {
   key: string;
-  /** What the form is, for the recovery message: “Training”, “Gestalt Insight”. */
+  /** What the form is, for the recovery message: “Training”, “Gestalt”. */
   label: string;
   /** When the draft was last written (ISO). */
   at: string;

@@ -7,7 +7,7 @@ export const SHORTCUTS: { level: string; title: string; note?: string; keys: [st
   { level: '1', title: 'Basics', note: 'Single keys, anywhere outside a text field.', keys: [
     ['?  or  F1', 'Keyboard shortcuts (this list)'],
     ['/  or  Ctrl K', 'Global search'],
-    ['C', 'Gestalt Insight: jot down an idea, task or accomplishment'],
+    ['C', 'Gestalt: jot down an idea, task or accomplishment'],
     ['Ctrl+Shift+S', 'Capture: drag over the screen to copy a screenshot'],
     ['Ctrl+Shift+Alt+S', 'Capture from anywhere, even with another app in front'],
     ['Esc', 'Close the dialog or menu'],

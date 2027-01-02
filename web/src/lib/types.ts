@@ -47,7 +47,7 @@ export interface RecordRow {
 }
 
 export interface Task {
-  id: number; title: string; due_date: string | null; priority: string; module: string; status: string;
+  id: number; title: string; due_date: string | null; repeats?: string; priority: string; module: string; status: string;
   is_deadline: boolean; overdue: boolean;
 }
 

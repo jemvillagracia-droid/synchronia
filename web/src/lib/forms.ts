@@ -253,8 +253,9 @@ export const FORMS: Record<string, FormLayout> = {
     placeholders: { title: 'e.g. 3rd Regular Meeting of the Board of Regents', body: 'e.g. Board of Regents' },
   },
   tasks: {
-    sections: [{ title: 'Task', fields: ['title', 'module', 'priority', 'status', 'due_date', 'is_deadline', 'notes'] }],
-    labels: { module: 'Area', is_deadline: 'Hard deadline' },
+    sections: [{ title: 'Task', fields: ['title', 'module', 'priority', 'status', 'due_date', 'is_deadline', 'repeats', 'notes'] }],
+    labels: { module: 'Area', is_deadline: 'Hard deadline', repeats: 'Repeats' },
+    hints: { repeats: 'Needs a due date. Marking the task done creates the next one. To stop, choose None.' },
   },
 };
 

@@ -140,7 +140,7 @@ export function nexus(db, userId) {
 
   // Deadlines (next 30 days + overdue)
   const horizon = addDays(t, 30);
-  const deadlines = db.prepare(`SELECT id, title, due_date, priority, module, status, is_deadline FROM tasks
+  const deadlines = db.prepare(`SELECT id, title, due_date, priority, module, status, is_deadline, repeats FROM tasks
       WHERE user_id = ? AND deleted_at IS NULL AND status IN ('open','in_progress') AND due_date IS NOT NULL AND due_date <= ?
       ORDER BY due_date ASC, CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END LIMIT 12`)
     .all(userId, horizon).map((d) => ({ ...d, is_deadline: !!d.is_deadline, overdue: d.due_date < t }));
@@ -313,11 +313,11 @@ const MODULE_FOR_KIND = { research_note: 'research', accomplishment: 'portfolio'
 
 /** Quick Capture writes into the proper table: tasks → tasks, everything else → activities. */
 export function capture(db, userId, body) {
-  const { kind, title, body: text, due_date, priority, module, event_date, is_deadline } = body || {};
+  const { kind, title, body: text, due_date, priority, module, event_date, is_deadline, repeats } = body || {};
   if (!CAPTURE_KINDS.includes(kind)) throw new HttpError(422, 'Choose what you are capturing.', { kind: `One of: ${CAPTURE_KINDS.join(', ')}` });
   if (kind === 'task') {
     return create(db, userId, 'tasks', {
-      title, notes: text, due_date, priority: priority || 'normal', module: module || 'general', is_deadline: !!is_deadline,
+      title, notes: text, due_date, priority: priority || 'normal', module: module || 'general', is_deadline: !!is_deadline, repeats: repeats || 'none',
     });
   }
   if (kind === 'accomplishment') {

@@ -82,12 +82,12 @@ const collectErrors = async () => { allErrors.push(...(await js('window.__errors
   ok('…and the banner goes away', !(await js("!!document.querySelector('.draft-banner')")));
   await escape(); await sleep(300);
 
-  // 3. Gestalt Insight text comes back on its own
+  // 3. Gestalt text comes back on its own
   await click('body', '/^Gestalt$/'); await waitFor("document.querySelector('.gi [data-autofocus]')");
   await typeInto("document.querySelector('.gi [data-autofocus]')", 'Ask the dean about the research fund'); await sleep(900);
   await collectErrors(); await crash();
   await click('body', '/^Gestalt$/'); await waitFor("document.querySelector('.gi [data-autofocus]')"); await sleep(900);
-  ok('Gestalt Insight brings the unsaved text back', await js("document.querySelector('.gi [data-autofocus]').value") === 'Ask the dean about the research fund');
+  ok('Gestalt brings the unsaved text back', await js("document.querySelector('.gi [data-autofocus]').value") === 'Ask the dean about the research fund');
   ok('…and says so', await js("!!document.querySelector('.gi-restored')"));
   await js('window.confirm = () => true; true'); await click('.gi', '/^Close$/'); await sleep(700);
   ok('Closing and discarding removes that draft', (await api('GET', '/drafts/gestalt')).body === null);

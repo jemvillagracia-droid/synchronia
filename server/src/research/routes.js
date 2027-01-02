@@ -27,6 +27,9 @@ export function researchRouter(db, { pdfRenderer } = {}) {
   r.get('/literature', (req, res) => res.json(s.literatureList(db, u(req), { ...req.query, all: false })));
   r.post('/literature', (req, res) => res.status(201).json(s.addLiterature(db, u(req), req.body || {})));
   r.post('/literature/duplicates', (req, res) => res.json(s.findDuplicates(db, u(req), req.body || {})));
+  // ?commit=1 adds them; without it, a preview. ?project_id links them to a project too.
+  r.post('/literature/import', express.raw({ type: () => true, limit: '30mb' }), (req, res) => res.status(req.query.commit === '1' ? 201 : 200)
+    .json(s.importReferences(db, u(req), req.body, { commit: req.query.commit === '1', projectId: req.query.project_id || null })));
   r.get('/literature/citations', (req, res) => {
     const c = s.citations(db, u(req), req.query);
     res.set('Content-Disposition', `attachment; filename="references-${String(req.query.format || s.citeStyle(db, u(req))).replace(/[^a-z0-9]/gi, '')}.${c.ext}"`).type(c.mime).send(c.body);

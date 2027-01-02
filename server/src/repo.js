@@ -50,7 +50,7 @@ export function validate(db, userId, r, input, { partial = false } = {}) {
       else if (present) {
         if (f.type === 'secret') { out[`${name}_enc`] = null; out[`${name}_last4`] = null; }
         else if (f.type === 'bool') out[name] = 0;
-        else if (f.type === 'enum') { /* fall back to column default: skip */ }
+        else if (f.type === 'enum') { if (partial && f.values[0] === 'none') out[name] = 'none'; /* otherwise fall back to the column default: skip */ }
         else out[name] = null;
       }
       continue;
@@ -402,12 +402,56 @@ export const createHooks = {};
 /** Per-resource input adjustments applied before validation on update (e.g. a derived field). */
 export const updateHooks = {};
 
+// ── Repeating tasks: marking one done creates the next ──
+const REPEAT_MONTHS = { monthly: 1, quarterly: 3, every_semester: 6, yearly: 12 };
+const isoDate = (d) => d.toISOString().slice(0, 10);
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** The next due date after both the last one and today (a late task does not come back already overdue). */
+export function nextDue(due, repeats, day = null, today = localToday()) {
+  const [y, m, d] = due.split('-').map(Number); const dom = day || d;
+  for (let n = 1; n < 6000; n += 1) {
+    let next;
+    if (repeats === 'weekly') next = isoDate(new Date(Date.UTC(y, m - 1, d + 7 * n)));
+    else {
+      const first = new Date(Date.UTC(y, m - 1 + REPEAT_MONTHS[repeats] * n, 1));
+      const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+      next = isoDate(new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), Math.min(dom, last))));
+    }
+    if (next > today) return next;
+  }
+  return null;
+}
+function needsDue(repeats, due) {
+  if (repeats && repeats !== 'none' && !due) throw new HttpError(422, 'A repeating task needs a due date', { due_date: 'Required when the task repeats' });
+}
+/** After a task changes status: done → the next one is created (once); reopened → an untouched next one goes away. */
+function repeatTask(db, userId, before, row) {
+  if (row.status === 'done' && before.status !== 'done' && row.repeats !== 'none' && row.due_date) {
+    const have = row.repeat_next_id && db.prepare('SELECT 1 FROM tasks WHERE id = ? AND deleted_at IS NULL').get(row.repeat_next_id);
+    const due = have ? null : nextDue(row.due_date, row.repeats, row.repeat_day);
+    if (!due) return null;
+    const next = create(db, userId, 'tasks', { title: row.title, notes: row.notes, due_date: due, is_deadline: !!row.is_deadline, repeats: row.repeats, priority: row.priority, status: 'open', module: row.module,
+      linked_entity_type: row.linked_entity_type, linked_entity_id: row.linked_entity_id });
+    db.prepare('UPDATE tasks SET repeat_day = ? WHERE id = ?').run(row.repeat_day || Number(row.due_date.slice(8)), next.id);
+    db.prepare('UPDATE tasks SET repeat_next_id = ? WHERE id = ?').run(next.id, row.id);
+    return { id: next.id, due_date: due };
+  }
+  if (before.status === 'done' && row.status !== 'done' && row.repeat_next_id) {
+    const next = db.prepare("SELECT * FROM tasks WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND status = 'open'").get(row.repeat_next_id, userId);
+    const touched = next && db.prepare("SELECT 1 FROM audit_logs WHERE entity_type = 'tasks' AND entity_id = ? AND action = 'update' LIMIT 1").get(next.id);
+    if (next && !touched) remove(db, userId, 'tasks', next.id);
+    if (!next || !touched) db.prepare('UPDATE tasks SET repeat_next_id = NULL WHERE id = ?').run(row.id);
+  }
+  return null;
+}
+
 export function create(db, userId, key, input) {
   const r = getResource(key);
   if (createHooks[key] && input && typeof input === 'object' && !Array.isArray(input)) input = createHooks[key](db, userId, { ...input });
   const values = validate(db, userId, r, input);
   guardVerification(db, r, values, null);
   checkDateOrder(r, values);
+  if (key === 'tasks') needsDue(values.repeats, values.due_date);
   const cols = ['user_id', ...Object.keys(values)];
   try {
     return tx(db, () => {
@@ -431,6 +475,11 @@ export function update(db, userId, key, id, input) {
     return tx(db, () => {
       const before = getRaw(db, userId, r, id);
       checkDateOrder(r, { ...before, ...values });
+      if (key === 'tasks') {
+        needsDue(values.repeats ?? before.repeats, 'due_date' in values ? values.due_date : before.due_date);
+        // A due date chosen by hand sets the day it repeats on.
+        if ('due_date' in values && values.due_date !== before.due_date) values.repeat_day = null;
+      }
       const changes = diff(before, values);
       if (!Object.keys(changes).length) return withEvidence(db, r, [present(r, before)])[0];
       const sets = [...Object.keys(values).map((c) => `${c} = ?`), 'updated_at = ?'];
@@ -439,7 +488,8 @@ export function update(db, userId, key, id, input) {
       const row = getRaw(db, userId, r, id);
       reindex(db, r, row);
       audit(db, userId, key, row.id, 'update', `Updated ${r.label.toLowerCase()}: ${displayTitle(r, row)}`, changes);
-      return withEvidence(db, r, [present(r, row)])[0];
+      const next = key === 'tasks' && 'status' in values ? repeatTask(db, userId, before, row) : null;
+      return { ...withEvidence(db, r, [present(r, row)])[0], ...(next ? { repeat_next: next } : {}) };
     });
   } catch (err) { throw translateConstraint(err); }
 }

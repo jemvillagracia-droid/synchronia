@@ -1,4 +1,4 @@
-// Gestalt Insight and Capture pop-ups: every kind has a fitting example, the pop-up keeps one size, typed text is
+// Gestalt and Capture pop-ups: every kind has a fitting example, the pop-up keeps one size, typed text is
 // never thrown away by Escape or Close, "Add another" returns to the title, moodboard cards never stack on each
 // other, and Capture gives focus back to SYNCHRONIA only when SYNCHRONIA had it.
 //   npm run build && xvfb-run -a node scripts/e2e/gestalt-insight.cjs   (Linux; on Windows omit xvfb-run)
@@ -10,7 +10,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   const app = await _electron.launch({ executablePath: require('electron'), args: ['--no-sandbox', path.join(__dirname, '..', '..')], env: { ...process.env, SYNCHRONIA_DATA_DIR: S + '/data' }, timeout: 180000 });
   const w = await app.firstWindow(); const errors = []; w.on('pageerror', (e) => errors.push(e.message));
   await w.setViewportSize({ width: 1400, height: 900 }); await w.waitForSelector('.eva-status', { timeout: 180000 });
-  const bar = w.locator('.topbar'); const dlg = () => w.getByRole('dialog', { name: 'Gestalt Insight' });
+  const bar = w.locator('.topbar'); const dlg = () => w.getByRole('dialog', { name: 'Gestalt' });
   const title = () => dlg().locator('textarea').first();
 
   await bar.getByRole('button', { name: 'Gestalt', exact: true }).click(); await w.waitForTimeout(300);

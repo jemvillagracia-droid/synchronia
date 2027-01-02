@@ -11,7 +11,7 @@ application for a single owner. It works offline; nothing leaves the computer un
 
 | Group | Area | What it holds |
 |---|---|---|
-| Command Center | Central Nexus | The day at a glance: 12-hour clock, deadlines, calendar, activity, MAGI status panels, Gestalt Insight (quick notes), Capture (screenshots) |
+| Command Center | Central Nexus | The day at a glance: 12-hour clock, deadlines, calendar, activity, MAGI status panels, Gestalt (quick notes), Capture (screenshots) |
 | | Academic Calendar | Your dates with Philippine and Australian holidays; imports a school calendar from Word, PDF, text or a photo |
 | | System Timer | Full-screen focus timer with warnings, a looping battle-march alarm and recharge breaks |
 | | Idea Moodboard | Boards of notes, links and pictures |
@@ -226,7 +226,7 @@ server/                 Node 22 + Express 5, node:sqlite (runs inside the deskto
   test/                 API tests (node:test)
 web/                    React 18 + TypeScript + Vite
   src/styles/           Design tokens and application styles
-  src/components/       Shell (sidebar, top bar, context panel), Gestalt Insight (quick capture), screen Capture, search palette, record drawer
+  src/components/       Shell (sidebar, top bar, context panel), Gestalt (quick capture), screen Capture, search palette, record drawer
   src/pages/            Central Nexus, module pages, professional profile, Credentials Tracker, timer, settings
 scripts/alarm/          The timer's original music (march, calls, "Standby"); renders web/public/sounds/
 scripts/e2e/            End-to-end suites that drive the real desktop app
@@ -254,7 +254,7 @@ All endpoints are under `/api`, require the launch access key, and require the h
 |---|---|
 | `GET /nexus` | All Central Nexus widget data, computed from stored records |
 | `GET /search?q=` | Full-text search across every record type (SQLite FTS5) |
-| `POST /capture` | Gestalt Insight (quick capture): task, activity, idea, research note, accomplishment |
+| `POST /capture` | Gestalt (quick capture): task, activity, idea, research note, accomplishment |
 | `GET /notifications` | Overdue / due-soon tasks, draft CVs and expiring licences |
 | `GET/PUT /profile` | Professional profile |
 | `GET/PUT /preferences` | Widget layout, panels, theme, paper size, notifications and alarm sound |

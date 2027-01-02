@@ -2525,7 +2525,7 @@ html[data-motion='reduced'] .mb-card.dragging { transform: none; }
 .mb-rating .num { white-space: nowrap; }
 .mb-cite-hint { font-style: italic; font-size: 12.5px; }
 
-/* Gestalt Insight: one height for every kind, so switching kinds does not make the pop-up jump about. */
+/* Gestalt: one height for every kind, so switching kinds does not make the pop-up jump about. */
 .modal.gi { min-height: min(670px, calc(100vh - 48px)); }
 .modal.gi .modal-body { flex: 1 1 auto; }
 /* System Check on light themes: darker lamp colours so CHECK / PROBLEM / OK stay readable on white. */
@@ -3129,3 +3129,7 @@ html[data-theme-switch], html[data-theme-switch] *, html[data-theme-switch] *::b
 .jc-coauth { color: var(--orange-2, var(--orange)); }
 html:where([data-tone='light']) .jc-coauth { color: #8a5a00; }
 html[data-theme='ultima'] .jc-coauth { color: var(--text); }
+.modal.ref-import { width: min(960px, calc(100vw - 48px)); max-width: none; }
+.ref-import-list { max-height: 50vh; overflow: auto; border: 1px solid var(--line); }
+.ref-import-list .sc-table { width: 100%; table-layout: fixed; }
+.ref-import-list td { overflow-wrap: anywhere; }

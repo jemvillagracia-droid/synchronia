@@ -123,7 +123,7 @@ export function RecordDrawer({ type, id, onClose, onCreated, defaults }: { type:
     setBusy(true); setErrors({});
     try {
       const updated = await api.patch<RecordRow>(`/records/${type}/${id}`, patch);
-      setRow(updated); setEditing(false); clearDraft(`record:${type}:${id}`); dataChanged(); toast('Saved', 'ok');
+      setRow(updated); setEditing(false); clearDraft(`record:${type}:${id}`); dataChanged(); toast(updated.repeat_next ? `Saved. The next one is due ${fmtDate((updated.repeat_next as { due_date: string }).due_date)}` : 'Saved', 'ok');
     } catch (err) {
       if (err instanceof ApiError) { setErrors(err.details || {}); if (!err.details) toast(err.message, 'error'); }
     } finally { setBusy(false); }

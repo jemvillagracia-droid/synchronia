@@ -4,7 +4,7 @@ import { Overlay } from './Overlay';
 import { Field } from './Field';
 import { Icon } from './Icon';
 import { api, ApiError, dataChanged } from '../lib/api';
-import { localToday } from '../lib/format';
+import { humanize, localToday } from '../lib/format';
 import { useApp } from './AppContext';
 import { AutoText } from './AutoText';
 import { useDirty, confirmDiscard } from '../lib/dirty';
@@ -29,6 +29,7 @@ const PLACEHOLDER: Record<Kind, string> = {
   moodboard: 'e.g. Use a timeline for the chapter 2 review',
 };
 
+const REPEATS = ['none', 'weekly', 'monthly', 'quarterly', 'every_semester', 'yearly'];
 const TASK_MODULES = ['general', 'research', 'extension', 'development', 'portfolio', 'cv'];
 const ACTIVITY_MODULES = ['general', 'research', 'extension', 'development', 'portfolio'];
 const MODULE_LABEL: Record<string, string> = {
@@ -58,6 +59,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   const [priority, setPriority] = useState('normal');
   const [module, setModule] = useState('general');
   const [isDeadline, setIsDeadline] = useState(false);
+  const [repeats, setRepeats] = useState('none');
   const [keepOpen, setKeepOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -76,7 +78,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
       setKind(v.kind || 'task'); setTitle(v.title || ''); setBody(v.body || ''); setDue(v.due || ''); setPriority(v.priority || 'normal'); setModule(v.module || 'general'); setRestored(d);
     });
   }, []);
-  useDraft('gestalt', dirty, () => ({ label: 'Gestalt Insight', data: { kind, title, body, due, priority, module } }), [kind, title, body, due, priority, module]);
+  useDraft('gestalt', dirty, () => ({ label: 'Gestalt', data: { kind, title, body, due, priority, module } }), [kind, title, body, due, priority, module]);
   const close = () => { if (dirty && !confirmDiscard()) return; clearDraft('gestalt'); onClose(); };
   const again = () => requestAnimationFrame(() => document.querySelector<HTMLElement>('.gi [data-autofocus]')?.focus());
 
@@ -99,12 +101,12 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
         return;
       }
       await api.post('/capture', isTask
-        ? { kind, title, body, due_date: due || null, priority, module, is_deadline: isDeadline }
+        ? { kind, title, body, due_date: due || null, priority, module, is_deadline: isDeadline, repeats }
         : { kind, title, body, event_date: eventDate || null, module: module === 'cv' ? 'general' : module });
       dataChanged();
       clearDraft('gestalt');
       toast(`${KINDS.find((k) => k.id === kind)!.label} saved`, 'ok');
-      if (keepOpen) { setTitle(''); setBody(''); setDue(''); setIsDeadline(false); again(); }
+      if (keepOpen) { setTitle(''); setBody(''); setDue(''); setIsDeadline(false); setRepeats('none'); again(); }
       else onClose();
     } catch (err) {
       if (err instanceof ApiError) { setErrors(err.details || {}); if (!err.details) setFormError(err.message); }
@@ -113,15 +115,15 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Overlay onClose={close} label="Gestalt Insight">
+    <Overlay onClose={close} label="Gestalt">
       <form className="modal gi" onSubmit={submit}>
         <div className="modal-head">
           <Icon name="bolt" size={18} />
-          <h2>Gestalt Insight</h2>
+          <h2>Gestalt</h2>
           <button type="button" className="icon-btn sm" onClick={close} aria-label="Close"><Icon name="close" /></button>
         </div>
         <div className="modal-body">
-          <div className="seg" role="group" aria-label="What kind of insight?">
+          <div className="seg" role="group" aria-label="What kind of note?">
             {KINDS.map((k) => (
               <button key={k.id} type="button" aria-pressed={kind === k.id}
                 onClick={() => { setKind(k.id); if (k.id !== 'task' && module === 'cv') setModule('general'); }}>{k.label}</button>
@@ -160,7 +162,14 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
               </select>
             </Field>
             {isTask && (
-              <label className="checkline" style={{ alignSelf: 'end', height: 36 }}>
+              <Field label="Repeats">
+                <select className="select" value={repeats} onChange={(e) => setRepeats(e.target.value)}>
+                  {REPEATS.map((r) => <option key={r} value={r}>{r === 'none' ? 'Does not repeat' : humanize(r)}</option>)}
+                </select>
+              </Field>
+            )}
+            {isTask && (
+              <label className="checkline span-2">
                 <input type="checkbox" className="check" checked={isDeadline} onChange={(e) => setIsDeadline(e.target.checked)} />
                 Hard deadline
               </label>
@@ -177,7 +186,7 @@ export function QuickCapture({ onClose }: { onClose: () => void }) {
           </label>
           <div className="row">
             <span className="kbd hide-mobile">Ctrl ↵</span>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save insight'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </div>
       </form>

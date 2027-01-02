@@ -5,6 +5,7 @@ import { HttpError, audit, create, update, get as getRecord, getResource, reinde
 import { tx, inChunks } from '../db.js';
 import { sanitize, wordCount, plainText, para } from '../richdoc.js';
 import { plural } from '../text.js';
+import { readReferences } from './refimport.js';
 import { STYLE_KEYS, EXCHANGE, STYLES, cite, citeParts, exchange, savedRefs, NUMBERED, refParts as refPartsFor, allStyles, toHtml } from './cite.js';
 
 const now = () => new Date().toISOString();
@@ -448,6 +449,43 @@ export function addLiterature(db, userId, body = {}) {
     if (projectId) linkLiterature(db, userId, projectId, rec.id);
     return { literature: rec, duplicate: !!dup };
   });
+}
+
+/**
+ * References from a RIS or BibTeX file. Without `commit`, only says what would happen. A reference already in the
+ * library (same DOI, or same title and year) is skipped, never changed; with a project, it is linked to it.
+ */
+export function importReferences(db, userId, buf, { commit = false, projectId = null } = {}) {
+  if (projectId) owned(db, userId, 'research_projects', projectId, 'Research project');
+  const file = readReferences(buf);
+  const dois = new Map(); const titles = new Map();
+  const remember = (id, l) => {
+    const d = cleanDoi(l.doi).toLowerCase(); if (d && !dois.has(d)) dois.set(d, id);
+    const t = norm(l.title); if (t.length >= 12) (titles.get(t) || titles.set(t, []).get(t)).push({ id, year: l.year });
+  };
+  for (const l of db.prepare('SELECT id, title, year, doi FROM literature WHERE user_id = ? AND deleted_at IS NULL').all(userId)) remember(l.id, l);
+  const find = (l) => dois.get(cleanDoi(l.doi).toLowerCase()) ?? titles.get(norm(l.title))?.find((x) => !l.year || !x.year || String(x.year) === String(l.year))?.id;
+  const run = () => {
+    const rows = []; let added = 0; let existing = 0; let untitled = 0; const failed = [];
+    file.items.forEach((l, n) => {
+      if (!l.title) { untitled += 1; rows.push({ ...l, status: 'untitled' }); return; }
+      const have = find(l);
+      if (have !== undefined) {
+        existing += 1; rows.push({ title: l.title, authors: l.authors, year: l.year, source: l.source, item_type: l.item_type, status: have === null || have < 0 ? 'repeated' : 'existing' });
+        if (commit && projectId) linkLiterature(db, userId, projectId, have);
+        return;
+      }
+      let id = -(n + 1); // a preview has no record yet; still spot the same reference twice in one file
+      if (commit) {
+        try { id = create(db, userId, 'literature', l).id; } catch (e) { if (!(e instanceof HttpError)) throw e; failed.push({ title: l.title, error: e.message }); return; }
+        if (projectId) linkLiterature(db, userId, projectId, id);
+      }
+      remember(id, l); added += 1;
+      rows.push({ title: l.title, authors: l.authors, year: l.year, source: l.source, item_type: l.item_type, status: 'new' });
+    });
+    return { format: file.format, total: file.items.length, added, existing, untitled, broken: file.broken, failed: failed.slice(0, 20), failed_count: failed.length, rows: commit ? undefined : rows.slice(0, 300) };
+  };
+  return commit ? tx(db, run) : run();
 }
 
 export function linkLiterature(db, userId, projectId, litId, link = true) {

@@ -82,7 +82,7 @@ export function SpecInput({ name, spec, value, onChange, refOptions, placeholder
     case 'enum':
       return (
         <select id={id} className="select" value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
-          {!spec.required && <option value="">—</option>}
+          {!spec.required && spec.values![0] !== 'none' && <option value="">—</option>}
           {spec.values!
             // Evidence verification is earned by linking evidence, never selected by hand.
             .filter((v) => !(name === 'verification' && v === 'evidence_verified' && value !== 'evidence_verified'))

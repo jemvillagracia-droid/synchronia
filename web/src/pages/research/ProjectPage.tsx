@@ -1,3 +1,4 @@
+import { ImportReferences } from './ImportReferences';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, dataChanged, onDataChanged } from '../../lib/api';
@@ -170,6 +171,7 @@ function Literature({ w }: { w: Workspace }) {
     <div className="stack">
       <div className="row wrap">
         <button className="btn btn-primary" onClick={() => setAdding((a) => !a)} aria-expanded={adding}><Icon name="plus" />Quick add reference</button>
+        <ImportReferences projectId={p.id} />
         <input className="input" style={{ width: 'min(320px, 100%)' }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Link a reference you already have…" aria-label="Find a reference to link" />
         <span style={{ flex: 1 }} />
         <button className="btn btn-sm" onClick={() => exportFile('/research/literature/matrix/export', { project_id: p.id, format: 'docx' }, toast)}><Icon name="download" />Matrix</button>

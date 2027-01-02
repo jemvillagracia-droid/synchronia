@@ -1,6 +1,6 @@
 // Capture (screenshot): the top-bar button opens an area picker over a photograph of the screen; dragging copies that
 // area to the clipboard as a picture, which pastes onto a moodboard (and in any other app, being an ordinary clipboard
-// picture). Esc cancels. Gestalt Insight is the renamed note-taking button.
+// picture). Esc cancels. Gestalt is the renamed note-taking button.
 //   npm run build && xvfb-run -a node scripts/e2e/screen-capture.cjs   (Linux; on Windows omit xvfb-run)
 const { _electron } = require('playwright');
 const fs = require('fs'); const path = require('path');
@@ -20,7 +20,7 @@ const ok = (n, c, x = '') => { R.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'} 
   });
   ok('The top bar has Gestalt and Capture', await bar.getByRole('button', { name: 'Gestalt', exact: true }).count() === 1 && await bar.getByRole('button', { name: 'Capture', exact: true }).count() === 1);
   await bar.getByRole('button', { name: 'Gestalt', exact: true }).click();
-  ok('Gestalt Insight opens the insight dialog', await w.getByRole('dialog', { name: 'Gestalt Insight' }).count() === 1);
+  ok('Gestalt opens the insight dialog', await w.getByRole('dialog', { name: 'Gestalt' }).count() === 1);
   await w.keyboard.press('Escape'); await w.waitForTimeout(300);
 
   await app.evaluate(({ clipboard }) => clipboard.writeText('before'));

@@ -64,9 +64,9 @@ export function NexusPage() {
 
   async function completeTask(id: number) {
     try {
-      await api.patch(`/records/tasks/${id}`, { status: 'done' });
+      const r = await api.patch<{ repeat_next?: { due_date: string } }>(`/records/tasks/${id}`, { status: 'done' });
       dataChanged();
-      toast('Task completed', 'ok');
+      toast(r.repeat_next ? `Task completed. The next one is due ${fmtDate(r.repeat_next.due_date)}` : 'Task completed', 'ok');
     } catch (e) { toast((e as Error).message, 'error'); }
   }
 
@@ -162,7 +162,7 @@ export function NexusPage() {
                 <input type="checkbox" className="check" aria-label={`Mark “${t.title}” done`} onChange={() => completeTask(t.id)} />
                 <button className="rowlink" onClick={() => openRecord('tasks', t.id)}>
                   <span className="t">{t.title}</span>
-                  <span className="s">{humanize(t.module)}{t.is_deadline ? ' · hard deadline' : ''}</span>
+                  <span className="s">{humanize(t.module)}{t.is_deadline ? ' · hard deadline' : ''}{t.repeats && t.repeats !== 'none' ? ` · repeats ${humanize(t.repeats).toLowerCase()}` : ''}</span>
                 </button>
                 <span className={`tag ${t.overdue ? 'red' : t.due_date && dueLabel(t.due_date) === 'Today' ? 'orange' : ''}`}>{t.due_date ? dueLabel(t.due_date) : ''}</span>
               </li>
@@ -321,7 +321,7 @@ export function NexusPage() {
     { key: 'recent_records', code: 'UPD', label: 'Updates' },
     { key: 'accomplishments', code: 'ACC', label: 'Awards' },
     { key: 'recent_cvs', code: 'CVS', label: 'CVs' },
-    { key: 'captures', code: 'CAP', label: 'Insights', badge: data.captures.length },
+    { key: 'captures', code: 'CAP', label: 'Gestalt', badge: data.captures.length },
   ];
   const TITLE: Record<string, string> = { magi: 'MAGI decision', calendar: 'Calendar', activity: 'Synchronization graph', sync: 'Synchronization report' };
   const linkArea = (k: string) => (k.startsWith('link-') ? c?.sync.areas.find((a) => a.key === k.slice(5)) : undefined);

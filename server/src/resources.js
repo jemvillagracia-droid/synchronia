@@ -364,7 +364,7 @@ export const RESOURCES = {
   tasks: {
     table: 'tasks', label: 'Task', module: 'nexus', title: 'title', subtitle: ['module', 'priority'], date: 'due_date',
     fields: {
-      title: text(req), notes: long(), due_date: date(), is_deadline: bool(),
+      title: text(req), notes: long(), due_date: date(), is_deadline: bool(), repeats: oneOf(['none', 'weekly', 'monthly', 'quarterly', 'every_semester', 'yearly']),
       priority: oneOf(['low', 'normal', 'high', 'urgent']), status: oneOf(['open', 'in_progress', 'done', 'cancelled']),
       module: oneOf(['general', 'teaching', 'research', 'extension', 'development', 'portfolio', 'cv']),
       linked_entity_type: text(), linked_entity_id: int(),
